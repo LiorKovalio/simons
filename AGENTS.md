@@ -7,8 +7,9 @@
 | Typecheck + sync | `npm run check` |
 | Build (Vercel) | `npm run build` |
 | Preview build | `npm run preview` |
+| Tests | `npm run test` |
 
-No test suite exists.
+Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/api/daily/server.test.ts` (daily endpoint; SvelteKit reserves `+`-prefixed filenames, hence the name). No `vitest.config.ts`; vitest reuses `vite.config.ts`.
 
 ## Architecture
 - **SvelteKit** + **Vite** + **TypeScript** (strict)
@@ -28,7 +29,7 @@ No test suite exists.
 ## Conventions
 - **Path aliases**: `$lib/*` → `src/lib/*` (SvelteKit default)
 - **Env vars**: `APP_KEY`, `APP_CLUSTER` exposed via `+layout.ts` → `+page.svelte` as `data`
-- **No tests** — verify manually via `npm run dev` and `npm run check`
+- **Tests** — run `npm run test` (vitest); verify visuals manually via `npm run dev`
 - **Strict TS** — `tsconfig.json` extends `.svelte-kit/tsconfig.json`, `strict: true`
 
 ## Gotchas
@@ -39,4 +40,4 @@ No test suite exists.
 - AudioContext initialized on first user interaction (browser autoplay policy)
 
 ## Verification Order
-`npm run check` → `npm run build` (typecheck runs as part of build via SvelteKit)
+`npm run test` → `npm run check` → `npm run build` (typecheck runs as part of build via SvelteKit)
