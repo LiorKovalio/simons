@@ -9,9 +9,11 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"serve": "cd server && node server.js",
-		"test": "vitest run"
+		"test": "vitest run",
+		"test:browser": "playwright test"
 	},
 	"devDependencies": {
+		"@playwright/test": "^1.66.0",
 		"@sveltejs/adapter-auto": "^7.0.1",
 		"@sveltejs/adapter-vercel": "^6.3.5",
 		"@sveltejs/kit": "^2.70.4",
