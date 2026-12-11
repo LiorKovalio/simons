@@ -29,7 +29,7 @@
 	},
 	"type": "module",
 	"engines": {
-		"node": ">=22"
+		"node": "22.x"
 	},
 	"overrides": {
 		"cookie": "^0.7.0",
