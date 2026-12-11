@@ -39,6 +39,7 @@ Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/ap
 - Pusher auth uses `channelAuthorization.endpoint: "/api/pusher/auth"` with `username` param
 - Duel mode uses client-to-client events via private channels (`client-ioclicked`, `client-ioendgame`)
 - AudioContext initialized on first user interaction (browser autoplay policy)
+- **Node version**: determined by the Vercel deployment (Project Settings pin `22.x`), not by package.json — deliberately no `engines` field: a range there overrides the project setting and silently drifts to the newest Node major, and with `engine-strict=true` in `.npmrc` a pinned major hard-fails local installs (see closed PR #18)
 
 ## Verification Order
 `npm run test` → `npm run check` → `npm run build` (typecheck runs as part of build via SvelteKit)
