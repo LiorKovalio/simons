@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { observePlayback, openGame, otherColor, pad, type PadColor } from './game';
+import {
+	expectPadsDisabledDuringFirstPlayback,
+	observePlayback,
+	openGame,
+	otherColor,
+	pad,
+	type PadColor,
+} from './game';
 
 test('solo random: start, replay the watched sequence, fail, restart', async ({ page }) => {
 	// Solo mode never builds a Pusher client; record everything that leaves
@@ -72,4 +79,18 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 			(h) => !h.endsWith('buymeacoffee.com') && !h.endsWith('vercel-scripts.com')
 		)
 	).toEqual([]);
+});
+
+test('solo random: pads stay disabled through the first playback', async ({
+	page,
+}) => {
+	await openGame(page);
+
+	// a stray tap during the first playback used to reach the live machine
+	// (a wrong pad instantly failing the game) because startGame's
+	// withUserInputDisabled reset clobbered the playback wrapper's disabled
+	// flag; the watcher must be armed before the click that starts the game
+	await expectPadsDisabledDuringFirstPlayback(page, () =>
+		page.locator('button.start').click()
+	);
 });

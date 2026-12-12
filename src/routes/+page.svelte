@@ -405,11 +405,22 @@
         }
     }
 
+    let userInputDisabledCount = 0;
     async function withUserInputDisabled(func: () => void) {
         disabled = true;
-        const res = await func();
-        disabled = false;
-        return res;
+        userInputDisabledCount++;
+        // startGame fires this around the Start send, which synchronously
+        // triggers the playback's own wrapper: only the last wrapper to
+        // finish may re-enable input, or its reset clobbers the playback's
+        try {
+            // the `await` is load-bearing: a bare `return func()` runs the
+            // finally before func completes — wrong
+            return await func();
+        } finally {
+            if (--userInputDisabledCount === 0) {
+                disabled = false;
+            }
+        }
     }
 
     let forceHideStartButton = $state(false);

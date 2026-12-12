@@ -47,10 +47,9 @@ export function otherColor(...exclude: PadColor[]): PadColor {
  * it has seen that many, on the rising edge of each flash so the same color
  * twice in a row still counts as two presses.
  *
- * Note the pads are NOT reliably disabled during playback: startGame wraps
- * its own withUserInputDisabled around the Start send, and its `disabled =
- * false` on resolve clobbers the playback wrapper's `disabled = true`. So
- * the disabled flag cannot be used as the playback signal.
+ * Note the disabled flag is not a usable playback signal: it is also
+ * held during repeat() and WaitingForOpponent, so playback is observed
+ * via the lit pads instead.
  */
 export async function observePlayback(
 	page: Page,
@@ -119,4 +118,75 @@ export async function observePlayback(
 	}
 	// the page-side observer can only know colors as strings
 	return observed as Promise<PadColor[]>;
+}
+
+/**
+ * Assert the pads carry the DOM `disabled` attribute for the whole first
+ * playback. The watcher is armed before `trigger` runs, like
+ * observePlayback, so the half-second all-pads cue cannot be missed: any
+ * poll that catches a lit pad (the cue or a single-pad flash) while any
+ * pad button is enabled fails on the spot, and the assert passes on the
+ * rising edge of the first single-pad flash — the cue and the first flash
+ * both sampled disabled.
+ *
+ * This is the lock for the withUserInputDisabled fix: while the pads are
+ * disabled mid-playback the browser itself refuses the stray tap, so no
+ * click can reach the live machine before the player's turn.
+ */
+export async function expectPadsDisabledDuringFirstPlayback(
+	page: Page,
+	trigger: () => Promise<unknown>,
+	timeoutMs = 20_000
+): Promise<void> {
+	const observed = page.evaluate(
+		({ timeoutMs }) =>
+			new Promise<void>((resolve, reject) => {
+				const buttons = Array.from(
+					document.querySelectorAll<HTMLButtonElement>(
+						'button[aria-label^="Arc Button"]'
+					)
+				);
+				const deadline = Date.now() + timeoutMs;
+				let sawCue = false;
+				let padWasLit = false;
+				const timer = setInterval(() => {
+					const lit = buttons.filter((b) => b.classList.contains('active'));
+					if (lit.length > 0 && buttons.some((b) => !b.disabled)) {
+						clearInterval(timer);
+						reject(
+							new Error(
+								'pads clickable during playback: a lit pad was sampled while pad buttons were enabled'
+							)
+						);
+						return;
+					}
+					if (!sawCue) {
+						if (lit.length === buttons.length) sawCue = true;
+					} else if (lit.length === 1) {
+						if (!padWasLit) {
+							padWasLit = true;
+							clearInterval(timer);
+							resolve();
+						}
+					} else {
+						padWasLit = false;
+					}
+					if (Date.now() > deadline) {
+						clearInterval(timer);
+						reject(
+							new Error(
+								`timed out watching the first playback; saw the cue: ${sawCue}`
+							)
+						);
+					}
+				}, 25);
+			}),
+		{ timeoutMs }
+	);
+	// an early rejection (pads found clickable mid-playback) fires while the
+	// trigger click is still in flight; handle it up front so it is not
+	// flagged unhandled — the await on the caller's side still surfaces it
+	observed.catch(() => {});
+	await trigger();
+	return observed;
 }
