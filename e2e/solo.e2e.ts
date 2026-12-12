@@ -68,23 +68,30 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 	);
 
 	// a wrong second pad fails the game and raises the Fail alert in the
-	// error palette (red background and text), not the green success colours
+	// error palette (red background and text), not the green success colours;
+	// the close icon is included because its fill-current resolves to its
+	// text colour, and the darker red-600 shade is what keeps the icon above
+	// the 3:1 non-text contrast minimum on the red-100 background (the
+	// lighter red-500 measured ~2.96:1 in the browser)
 	await pad(page, otherColor(second)).click();
 	const alert = page.locator('[role="alert"]');
 	await expect(alert).toBeVisible();
 	await expect(alert.locator('strong')).toHaveText('Fail');
 	const palette = await alert.evaluate((el) => {
 		const cs = getComputedStyle(el);
+		const icon = el.querySelector('button svg')!;
 		return {
 			backgroundColor: cs.backgroundColor,
 			color: cs.color,
 			borderColor: cs.borderColor,
+			closeIconColor: getComputedStyle(icon).color,
 		};
 	});
 	expect(palette).toEqual({
 		backgroundColor: 'rgb(253, 232, 232)',
 		color: 'rgb(200, 30, 30)',
 		borderColor: 'rgb(249, 128, 128)',
+		closeIconColor: 'rgb(224, 36, 36)',
 	});
 
 	// the Fail alert persists past the old 4s auto-hide (whose fade-out

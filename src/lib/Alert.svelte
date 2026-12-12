@@ -34,7 +34,7 @@
             titleCls = "font-bold";
             msgCls = "block sm:inline";
             closeButtonCls = "absolute top-0 bottom-0 right-0 px-4 py-3";
-            closeSvgCls = "fill-current h-6 w-6 text-red-500";
+            closeSvgCls = "fill-current h-6 w-6 text-red-600";
             break;
     }
 
