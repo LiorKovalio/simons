@@ -20,7 +20,7 @@
             titleCls = "font-bold";
             msgCls = "block sm:inline";
             closeButtonCls = "absolute top-0 bottom-0 right-0 px-4 py-3";
-            closeSvgCls = "fill-current h-6 w-6 text-green-500";
+            closeSvgCls = "fill-current h-6 w-6 text-green-600";
             break;
         case "warning":
             divCls = "bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded relative";
@@ -71,7 +71,7 @@
         {#if msg}
             <span class={msgCls}>{msg}</span>
         {/if}
-        <button type="button" class={closeButtonCls} on:click>
+        <button type="button" class={closeButtonCls} aria-label="Close" on:click>
             <svg
                 class={closeSvgCls}
                 role="button"
