@@ -39,26 +39,23 @@
     }
 
     let timeout_id: ReturnType<typeof setTimeout> | null = null;
-    function setTimer(hidden: boolean) {
-        if (hidden) {
-            if (timeout_id != null) {
-                clearTimeout(timeout_id);
-                timeout_id = null;
-            }
-        } else if (timeout != null && timeout > 0) {
-            if (timeout_id != null) {
-                clearTimeout(timeout_id);
-                timeout_id = null;
-            }
+    function setTimer(hidden: boolean, timeout: number | null) {
+        // timeout is a reactive dependency of the statement below, so
+        // switching it while the alert stays visible re-runs this: clear
+        // any pending timer first, then arm a fresh one only when the
+        // alert is shown with a positive timeout
+        if (timeout_id != null) {
+            clearTimeout(timeout_id);
+            timeout_id = null;
+        }
+        if (!hidden && timeout != null && timeout > 0) {
             timeout_id = setTimeout(() => {
                 dispatch("hide");
                 timeout_id = null;
             }, timeout);
-        } else {
-            timeout_id = null;
         }
     }
-    $: setTimer(hidden);
+    $: setTimer(hidden, timeout);
 </script>
 
 {#if !hidden}

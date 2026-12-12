@@ -75,17 +75,23 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 	await expect(alert.locator('strong')).toHaveText('Fail');
 	const palette = await alert.evaluate((el) => {
 		const cs = getComputedStyle(el);
-		return { backgroundColor: cs.backgroundColor, color: cs.color };
+		return {
+			backgroundColor: cs.backgroundColor,
+			color: cs.color,
+			borderColor: cs.borderColor,
+		};
 	});
 	expect(palette).toEqual({
 		backgroundColor: 'rgb(253, 232, 232)',
 		color: 'rgb(200, 30, 30)',
+		borderColor: 'rgb(249, 128, 128)',
 	});
 
-	// the Fail alert persists past the old 4s auto-hide and stays until
-	// dismissed by hand via its close button (the inner svg also carries
-	// role="button", so match the button element by tag)
-	await page.waitForTimeout(4500);
+	// the Fail alert persists past the old 4s auto-hide (whose fade-out
+	// finished by ~4.4s) and stays until dismissed by hand via its close
+	// button (the inner svg also carries role="button", so match the
+	// button element by tag)
+	await page.waitForTimeout(5000);
 	await expect(alert).toBeVisible();
 	await alert.locator('button').click();
 	await expect(alert).toBeHidden();
