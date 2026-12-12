@@ -8,8 +8,9 @@
 | Build (Vercel) | `npm run build` |
 | Preview build | `npm run preview` |
 | Tests | `npm run test` |
+| Browser tests | `npm run test:browser` (one-time: `npx playwright install chromium`) |
 
-Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/api/daily/server.test.ts` (daily endpoint; SvelteKit reserves `+`-prefixed filenames, hence the name). No `vitest.config.ts`; vitest reuses `vite.config.ts`.
+Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/api/daily/server.test.ts` (daily endpoint; SvelteKit reserves `+`-prefixed filenames, hence the name). No `vitest.config.ts`; vitest reuses `vite.config.ts`. Browser tests are Playwright specs in `e2e/*.e2e.ts` — the `.e2e.ts` suffix keeps vitest (and the pre-commit hook) from picking them up; keep new specs in that naming.
 
 ## Architecture
 - **SvelteKit** + **Vite** + **TypeScript** (strict)
