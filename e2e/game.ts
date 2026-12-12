@@ -47,10 +47,9 @@ export function otherColor(...exclude: PadColor[]): PadColor {
  * it has seen that many, on the rising edge of each flash so the same color
  * twice in a row still counts as two presses.
  *
- * Note the pads are NOT reliably disabled during playback: startGame wraps
- * its own withUserInputDisabled around the Start send, and its `disabled =
- * false` on resolve clobbers the playback wrapper's `disabled = true`. So
- * the disabled flag cannot be used as the playback signal.
+ * Note the disabled flag is not a usable playback signal: it is also
+ * held during repeat() and WaitingForOpponent, so playback is observed
+ * via the lit pads instead.
  */
 export async function observePlayback(
 	page: Page,
