@@ -405,10 +405,18 @@
         }
     }
 
+    let userInputDisabledCount = 0;
     async function withUserInputDisabled(func: () => void) {
         disabled = true;
+        userInputDisabledCount++;
         const res = await func();
-        disabled = false;
+        userInputDisabledCount--;
+        // startGame fires this around the Start send, which synchronously
+        // triggers the playback's own wrapper: only the last wrapper to
+        // finish may re-enable input, or its reset clobbers the playback's
+        if (userInputDisabledCount === 0) {
+            disabled = false;
+        }
         return res;
     }
 
