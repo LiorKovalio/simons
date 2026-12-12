@@ -38,11 +38,13 @@ export function otherColor(...exclude: PadColor[]): PadColor {
  * Watch the pads light up and return the sequence the page just played, in
  * order. A random sequence cannot be predicted any other way.
  *
- * Every playback opens with all four pads flashing together (the "get ready"
- * cue), which only ever happens there, so it marks the start. Each round of
- * a step-1 game plays exactly `expectedCount` single-pad flashes — the
- * sequence grows by one per round — so the observer resolves as soon as it
- * has seen that many, on the rising edge of each flash so the same color
+ * The observer is armed (polling in the page) before `trigger` runs, so the
+ * trigger click and the CDP round-trips cannot make it miss playback: every
+ * playback opens with all four pads flashing together (the "get ready" cue),
+ * which only ever happens there and stays lit for just half a second. Each
+ * round of a step-1 game plays exactly `expectedCount` single-pad flashes —
+ * the sequence grows by one per round — so the observer resolves as soon as
+ * it has seen that many, on the rising edge of each flash so the same color
  * twice in a row still counts as two presses.
  *
  * Note the pads are NOT reliably disabled during playback: startGame wraps
@@ -50,16 +52,19 @@ export function otherColor(...exclude: PadColor[]): PadColor {
  * false` on resolve clobbers the playback wrapper's `disabled = true`. So
  * the disabled flag cannot be used as the playback signal.
  */
-export function observePlayback(
+export async function observePlayback(
 	page: Page,
 	expectedCount: number,
+	trigger: () => Promise<unknown>,
 	timeoutMs = 20_000
 ): Promise<PadColor[]> {
-	return page.evaluate(
+	const observed = page.evaluate(
 		({ aria, expectedCount, timeoutMs }) =>
 			new Promise<string[]>((resolve, reject) => {
-				const colorByAria = new Map(
-					Object.entries(aria).map(([color, label]) => [label, color])
+				const colorByAria = new Map<string, PadColor>(
+					Object.entries(aria).map(
+						([color, label]) => [label, color] as [string, PadColor]
+					)
 				);
 				const buttons = Array.from(
 					document.querySelectorAll<HTMLButtonElement>(
@@ -104,4 +109,14 @@ export function observePlayback(
 			}),
 		{ aria: PAD_ARIA, expectedCount, timeoutMs }
 	);
+	try {
+		await trigger();
+	} catch (err) {
+		// the armed observer rejects on its own timeout; don't let that
+		// surface as an unhandled rejection on top of the trigger's error
+		observed.catch(() => {});
+		throw err;
+	}
+	// the page-side observer can only know colors as strings
+	return observed as Promise<PadColor[]>;
 }

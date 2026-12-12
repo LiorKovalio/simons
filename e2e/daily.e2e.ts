@@ -32,12 +32,23 @@ test('daily 5: plays the /api/daily sequence, fails, restarts in regular', async
 	await page.locator('#sidebar1').getByRole('button', { name: 'Close' }).click();
 	await expect(page.locator('#sidebar1')).toBeHidden();
 
-	await page.locator('button.start').click();
-	expect(await observePlayback(page, 1)).toEqual([daily[0]]);
+	expect(
+		await observePlayback(page, 1, () => page.locator('button.start').click())
+	).toEqual([daily[0]]);
 
 	// the predefined sequence replays from the start and grows by one
+	expect(
+		await observePlayback(page, 2, () => pad(page, daily[0]).click())
+	).toEqual([daily[0], daily[1]]);
+
+	// a third matching round: a random regression would have to match all
+	// three pads by chance (p = 1/64) to false-green here. Replay both pads
+	// of round two — the first click only records input; the second
+	// completes the round and triggers the round-three playback.
 	await pad(page, daily[0]).click();
-	expect(await observePlayback(page, 2)).toEqual([daily[0], daily[1]]);
+	expect(
+		await observePlayback(page, 3, () => pad(page, daily[1]).click())
+	).toEqual([daily[0], daily[1], daily[2]]);
 
 	// a wrong pad fails the daily game
 	await pad(page, otherColor(daily[0])).click();
@@ -52,8 +63,7 @@ test('daily 5: plays the /api/daily sequence, fails, restarts in regular', async
 
 	// a daily fail resets the page to Regular, so restarting plays a fresh
 	// random round
-	await page.locator('button.start').click();
-	await observePlayback(page, 1);
+	await observePlayback(page, 1, () => page.locator('button.start').click());
 
 	await page.locator('button:has(svg[data-testid="icon-settings"])').click();
 	await expect(page.getByRole('button', { name: 'Regular' })).toHaveClass(
