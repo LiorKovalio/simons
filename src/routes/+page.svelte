@@ -78,10 +78,13 @@
                             }
                         );
                     }
+                    // a loss raises the persistent error alert; a win keeps
+                    // the success styling and auto-hides after 4 seconds
                     alert_data = {
                         title: state.value,
                         msg: null,
-                        type: "info",
+                        type: state.value === States.Win ? "info" : "error",
+                        timeout: state.value === States.Win ? 4000 : 0,
                     };
                     unsubscribe();
                     unsubscribe_me();
@@ -177,6 +180,7 @@
             title: "Error",
             msg: "Subscription error occurred. Please reload the page",
             type: "error",
+            timeout: 4000,
         };
     }
 
@@ -201,6 +205,7 @@
                             title: "Pairing",
                             msg: p,
                             type: "info",
+                            timeout: 4000,
                         };
                         setTransportToOther(p, data.players);
                     }
@@ -232,6 +237,7 @@
                 title: "Paired",
                 msg: pc.name,
                 type: "info",
+                timeout: 4000,
             };
 
             pc.trigger("client-paired", { players: players });
@@ -298,6 +304,7 @@
                     title: "Connecting",
                     msg: null,
                     type: "info",
+                    timeout: 4000,
                 };
                 // connect to Pusher:
                 if (pusher === null) {
@@ -314,6 +321,7 @@
                         title: "Connecting",
                         msg: "Found server",
                         type: "info",
+                        timeout: 4000,
                     };
                 }
 
@@ -330,6 +338,7 @@
                         title: "Connecting",
                         msg: "Subscribing",
                         type: "info",
+                        timeout: 4000,
                     };
 
                     pusher_private_user_channel = pusher.subscribe(
@@ -353,6 +362,7 @@
                                     pusher_private_user_channel!.name
                                 }`,
                                 type: "info",
+                                timeout: 4000,
                             };
 
                             pusher_private_user_channel!.bind(
@@ -429,6 +439,7 @@
             title: null,
             msg: null,
             type: "info",
+            timeout: 4000,
         };
         if (!audioContextInited) {
             initAudioContext();
@@ -610,6 +621,7 @@
                 title: "Warning",
                 msg: "No available opponents",
                 type: "warning",
+                timeout: 4000,
             };
         } else {
             let opponents: string[];
@@ -680,6 +692,7 @@
         title: null as string | null,
         msg: null as string | null,
         type: "info" as "info" | "warning" | "error",
+        timeout: 4000,
     });
     function nullOrEmpty(x: string | null): boolean {
         return x === null || x.length === 0;
@@ -692,6 +705,7 @@
             title: null,
             msg: null,
             type: "info",
+            timeout: 4000,
         };
     }
 
@@ -927,6 +941,7 @@ current: {simonContext.currentSequence}</pre>
     title={alert_data.title}
     msg={alert_data.msg}
     type={alert_data.type}
+    timeout={alert_data.timeout}
     bind:hidden={alert_hidden}
     on:click={resetAlert}
     on:hide={resetAlert}

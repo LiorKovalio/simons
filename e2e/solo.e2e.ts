@@ -22,6 +22,15 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 		if (hostname !== 'localhost') externalHosts.add(hostname);
 	});
 
+	// losing must stay a purely visual event: no error-level console
+	// output and no uncaught page errors anywhere in the scenario
+	const consoleErrors: string[] = [];
+	const pageErrors: string[] = [];
+	page.on('console', (msg) => {
+		if (msg.type() === 'error') consoleErrors.push(msg.text());
+	});
+	page.on('pageerror', (err) => pageErrors.push(String(err)));
+
 	await openGame(page);
 	const start = page.locator('button.start');
 	await expect(start).toBeVisible();
@@ -58,15 +67,29 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 		/conic-gradient\(transparent 0deg 180deg/
 	);
 
-	// a wrong second pad fails the game and raises the Fail alert
+	// a wrong second pad fails the game and raises the Fail alert in the
+	// error palette (red background and text), not the green success colours
 	await pad(page, otherColor(second)).click();
 	const alert = page.locator('[role="alert"]');
 	await expect(alert).toBeVisible();
 	await expect(alert.locator('strong')).toHaveText('Fail');
+	const palette = await alert.evaluate((el) => {
+		const cs = getComputedStyle(el);
+		return { backgroundColor: cs.backgroundColor, color: cs.color };
+	});
+	expect(palette).toEqual({
+		backgroundColor: 'rgb(253, 232, 232)',
+		color: 'rgb(200, 30, 30)',
+	});
 
-	// the alert clears itself on its timeout, and the start button comes back
-	await expect(start).toBeVisible();
+	// the Fail alert persists past the old 4s auto-hide and stays until
+	// dismissed by hand via its close button (the inner svg also carries
+	// role="button", so match the button element by tag)
+	await page.waitForTimeout(4500);
+	await expect(alert).toBeVisible();
+	await alert.locator('button').click();
 	await expect(alert).toBeHidden();
+	await expect(start).toBeVisible();
 
 	// restart plays a fresh random round
 	await observePlayback(page, 1, () => start.click());
@@ -79,6 +102,11 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 			(h) => !h.endsWith('buymeacoffee.com') && !h.endsWith('vercel-scripts.com')
 		)
 	).toEqual([]);
+
+	// no error-level console output or uncaught page errors surfaced
+	// from the Fail alert or anywhere else in the scenario
+	expect(consoleErrors).toEqual([]);
+	expect(pageErrors).toEqual([]);
 });
 
 test('solo random: pads stay disabled through the first playback', async ({
