@@ -69,7 +69,7 @@
         <img
             src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png"
             alt="Buy Me A Coffee"
-            style="height: 60px !important;width: 217px !important;"
+            style="width: min(217px, 100%); height: auto;"
         />
     </a>
 </div>
@@ -83,6 +83,7 @@
             "span1 span1 span1"
             "link1 link2 link3"
             "bmac bmac bmac";
-        grid-gap: 0 5px;
+        grid-gap: 0.75rem 5px;
+        padding-bottom: 0.75rem;
     }
 </style>

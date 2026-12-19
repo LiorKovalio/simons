@@ -685,7 +685,7 @@
     let progress_ring_color = $derived(
         simonContext.sequence.length === simonContext.currentSequence.length
             ? "black"
-            : "gainsboro"
+            : "#6b605c"
     );
 
     let alert_data = $state({
@@ -741,11 +741,11 @@
     <div class="flex items-center">
         <CloseButton
             on:click={() => (hidden1 = true)}
-            class="mb-4 dark:text-white"
+            class="mb-4 dark:text-white p-3"
         />
     </div>
     <div class="flex flex-col items-center space-y-1">
-        <div class="flex flex-row space-x-1" id="gameModeSelector">
+        <div class="flex flex-row flex-wrap justify-center gap-1" id="gameModeSelector">
             <SettingsButton
                 btnClass={isDaily === null &&
                 simonContext.mode === SimonModes.Solo
@@ -824,7 +824,7 @@
                     simonState === States.Win
                 )}
         >
-            repeat
+            Repeat
         </SettingsButton>
         {#if simonContext.mode === SimonModes.Duel}
             <br />
@@ -903,7 +903,7 @@ current: {simonContext.currentSequence}</pre>
                     bgcolor={border_color}
                     {activecolor}
                     size="var(--pad_size)"
-                    radius="310px"
+                    radius="115%"
                     rotation="{degs[i]}deg"
                     active={colorActive === color || allActive}
                     bind:disabled
@@ -919,7 +919,7 @@ current: {simonContext.currentSequence}</pre>
             <div class="transition-container">
                 {#if !forceHideStartButton && is_game_off}
                     <button
-                        class="start text-base"
+                        class="start"
                         on:click={startGame}
                         transition:scale>Simon</button
                     >
@@ -968,11 +968,25 @@ current: {simonContext.currentSequence}</pre>
         border-radius: 0;
     }
 
-    :global(.baseGameMode) {
-        opacity: 50%;
+    /* unselected modes stay fully opaque: white surface with brand text
+     * and a 1px inner edge reads ~7.7:1 where the old 50% fade read
+     * ~2.6:1; inset shadow draws the edge without shifting layout */
+    :global(button.baseGameMode) {
+        background-color: white;
+        color: var(--device-color1);
+        box-shadow: inset 0 0 0 1px var(--device-color1);
     }
-    :global(.selectedGameMode) {
-        opacity: 100%;
+    /* out-specifies hover:bg-device-color1/[.7] so the white surface
+     * only warms up instead of flooding with brand color */
+    :global(button.baseGameMode:hover) {
+        background-color: rgba(154, 34, 87, 0.1);
+        color: var(--device-color1);
+    }
+
+    /* wrap before squeeze: unshrunk buttons fall to a second row on
+     * narrow screens instead of wrapping their own labels */
+    #gameModeSelector > :global(*) {
+        flex-shrink: 0;
     }
 
     #gameModeSelector > :global(:last-child) {
@@ -1002,6 +1016,20 @@ current: {simonContext.currentSequence}</pre>
         width: calc(var(--pad_size) / 2);
         aspect-ratio: 1;
         border: none;
+        /* title weight; keeps 16px under 768px where the circle is 56px */
+        font-weight: 600;
+        font-size: 1rem;
+    }
+
+    @media (min-width: 768px) {
+        .start {
+            font-size: 1.25rem;
+        }
+    }
+
+    .start:focus-visible {
+        outline: 3px solid var(--device-color1);
+        outline-offset: 2px;
     }
 
     .center {
