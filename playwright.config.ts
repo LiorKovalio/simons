@@ -1,12 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Browser-level tests for the single-player game UI (LIO-39).
+ * Browser-level tests for the single-player game UI.
  *
  * They drive the real page over a running dev server instead of mounting
  * +page.svelte in isolation: the page leans on SvelteKit virtual modules and
- * layout data ($env via +page.server.ts, flowbite's Drawer), which component
- * harnesses have to stub out one by one.
+ * server-provided data (env vars from `$app/env/private` via +page.server.ts,
+ * flowbite's Drawer), which component harnesses have to stub out one by one.
  *
  * Specs end in .e2e.ts on purpose: vitest globs *.test.ts / *.spec.ts, so
  * `npm run test` (and the pre-commit hook that runs it) never picks these up.

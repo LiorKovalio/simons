@@ -1,8 +1,5 @@
-import { APP_CLUSTER, APP_KEY } from '$env/static/private';
+import { APP_CLUSTER, APP_KEY } from '$app/env/private';
 
 export function load() {
-  return {
-    APP_CLUSTER: APP_CLUSTER,
-    APP_KEY: APP_KEY,
-  };
+  return { APP_CLUSTER, APP_KEY };
 }

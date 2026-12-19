@@ -1,5 +1,5 @@
 import Pusher from "pusher";
-import { APP_CLUSTER, APP_ID, APP_KEY, APP_SECRET } from '$env/static/private';
+import { APP_CLUSTER, APP_ID, APP_KEY, APP_SECRET } from "$app/env/private";
 
 export const pusher = new Pusher({
   // connect to pusher

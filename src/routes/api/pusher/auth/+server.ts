@@ -1,5 +1,3 @@
-import { json } from '@sveltejs/kit';
-
 import { pusher, channels } from '../pusher';
 
 /** @type {import('./$types').RequestHandler} */
@@ -20,8 +18,8 @@ export async function POST({ request }) {
       const auth = pusher.authorizeChannel(socketId, channel);
       console.log("auth", auth);
 
-      return json(auth, { status: 200 });
+      return Response.json(auth, { status: 200 });
     } else {
-      return json({}, { status: 400 });
+      return Response.json({}, { status: 400 });
     }
 }

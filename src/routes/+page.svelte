@@ -665,11 +665,11 @@
     // https://flowbite-svelte.com/components/drawer
     import { Drawer, CloseButton } from "flowbite-svelte";
     import { sineIn } from "svelte/easing";
-    import CircleProgressBar from "$lib/CircleProgressBar.svelte";
+    import CircleProgressBar from "#lib/CircleProgressBar.svelte";
     import { scale } from "svelte/transition";
-    import Alert from "$lib/Alert.svelte";
-    import LiorKBar from "$lib/LiorKBar.svelte";
-    import Toggle from "$lib/Toggle.svelte";
+    import Alert from "#lib/Alert.svelte";
+    import LiorKBar from "#lib/LiorKBar.svelte";
+    import Toggle from "#lib/Toggle.svelte";
 
     let hidden1 = $state(true);
     let transitionParamsTop = {

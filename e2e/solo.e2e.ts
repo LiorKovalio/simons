@@ -111,12 +111,10 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 	await observePlayback(page, 1, () => start.click());
 
 	// hermetic: in solo the only traffic that ever leaves localhost is the
-	// LiorKBar banner image and the Vercel analytics script, over HTTP(S)
-	// or WebSocket — a Pusher connection (or any other surprise) fails this
+	// LiorKBar banner image, over HTTP(S) or WebSocket — a Pusher
+	// connection (or any other surprise) fails this
 	expect(
-		[...externalHosts].filter(
-			(h) => !h.endsWith('buymeacoffee.com') && !h.endsWith('vercel-scripts.com')
-		)
+		[...externalHosts].filter((h) => !h.endsWith('buymeacoffee.com'))
 	).toEqual([]);
 
 	// no error-level console output or uncaught page errors surfaced

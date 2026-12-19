@@ -28,11 +28,11 @@ Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/ap
 - `src/routes/api/daily/+server.ts` — daily challenge sequences
 
 ## Conventions
-- **Path aliases**: `$lib/*` → `src/lib/*` (SvelteKit default)
-- **Env vars**: `APP_KEY`, `APP_CLUSTER` exposed via `+layout.ts` → `+page.svelte` as `data`
+- **Path aliases**: `#lib/*` → `src/lib/*` (SvelteKit default)
+- **Env vars**: `APP_KEY`, `APP_CLUSTER` exposed via `+page.server.ts` → `+page.svelte` as `data`
 - **Tests** — run `npm run test` (vitest); verify visuals manually via `npm run dev`
 - **Pre-commit hook** — every commit runs `npm run test` via `.githooks/`; activate once per clone with `git config core.hooksPath .githooks`
-- **Strict TS** — `tsconfig.json` extends `.svelte-kit/tsconfig.json`, `strict: true`
+- **Strict TS** — `tsconfig.json` extends `$app/tsconfig`, `strict: true`
 
 ## Gotchas
 - `serve` script (`cd server && node server.js`) references missing `server/server.js` — likely stale
