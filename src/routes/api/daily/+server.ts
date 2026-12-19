@@ -1,5 +1,4 @@
-import { json } from '@sveltejs/kit';
-import { APP_SIMON_SECRET } from '$env/static/private';
+import { APP_SIMON_SECRET } from '$app/env/private';
 
 import seedrandom from 'seedrandom';
 
@@ -41,5 +40,5 @@ export async function POST({ request }) {
     const sequence = randomChoice(opts, size);
     console.log("sequence", sequence);
 
-    return json({ status: 200, sequence: sequence, warnings: warnings, });
+    return Response.json({ status: 200, sequence, warnings });
 }

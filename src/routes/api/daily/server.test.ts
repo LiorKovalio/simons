@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('$env/static/private', () => ({ APP_SIMON_SECRET: 'test-secret' }));
+vi.mock('$app/env/private', () => ({ APP_SIMON_SECRET: 'test-secret' }));
 
 import { POST } from './+server';
 

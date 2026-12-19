@@ -1,23 +1,14 @@
+// $app/tsconfig supplies compiler options but no include/exclude, so the
+// project owns this list — keep the browser tests and Playwright config in
+// it so `npm run check` type-checks them too. Paths are relative to the
+// repo root; the #lib alias resolves via the "imports" field in package.json.
 {
-	"extends": "./.svelte-kit/tsconfig.json",
+	"extends": "$app/tsconfig",
 	"compilerOptions": {
-		"allowJs": true,
-		"checkJs": true,
-		"esModuleInterop": true,
-		"forceConsistentCasingInFileNames": true,
-		"resolveJsonModule": true,
-		"skipLibCheck": true,
 		"sourceMap": true,
 		"strict": true
 	},
-	// Includes/excludes are copied from .svelte-kit/tsconfig.json (TypeScript
-	// does not merge them) so the browser tests are type-checked by
-	// `npm run check` too; paths are re-based to the repo root.
 	"include": [
-		".svelte-kit/ambient.d.ts",
-		".svelte-kit/env.d.ts",
-		".svelte-kit/non-ambient.d.ts",
-		".svelte-kit/types/**/$types.d.ts",
 		"vite.config.js",
 		"vite.config.ts",
 		"src/**/*.js",
@@ -36,5 +27,4 @@
 		"node_modules",
 		"./server"
 	]
-	// Path aliases are handled by https://kit.svelte.dev/docs/configuration#alias
 }

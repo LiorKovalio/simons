@@ -1,5 +1,3 @@
-import { json } from '@sveltejs/kit';
-
 import { pusher, channels } from '../pusher';
 
 async function channel_subscription_count(channel: string): Promise<number> {
@@ -22,5 +20,5 @@ export async function GET() {
   const subs = await Promise.all(channel_names.map(c => channel_subscription_count(c)));
   const available = channel_names.filter((_, i) => subs[i] === 1)
   console.log("available", available);
-  return json({ channels: available, status: 200 });
+  return Response.json({ channels: available, status: 200 });
 }
