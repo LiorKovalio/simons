@@ -23,9 +23,12 @@
     >
         <!-- inline svg instead of the font-dependent 🞫/✓ glyphs (their
              rendering varies across platforms); positioned like the ::after
-             knob so the transition-all rides the same 20px travel -->
+             knob so the transition-all rides the same 20px travel, and
+             z-10'd above it: both are positioned with no other stacking,
+             so the later-generated ::after would otherwise paint over
+             the glyph and hide it -->
         <svg
-            class="pointer-events-none absolute top-0.5 left-[2px] h-5 w-5 transition-all
+            class="pointer-events-none absolute z-10 top-0.5 left-[2px] h-5 w-5 transition-all
                 {checked ? 'translate-x-full' : ''}
                 {disabled ? 'text-gray-200' : 'text-device-color1'}"
             viewBox="0 0 20 20"

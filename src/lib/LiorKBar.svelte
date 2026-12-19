@@ -69,21 +69,31 @@
         <img
             src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png"
             alt="Buy Me A Coffee"
-            style="width: min(217px, 100%); height: auto;"
+            style="width: 100%; height: auto; display: block;"
         />
     </a>
 </div>
 
 <style>
+    /* the bar is exactly as wide as the coffee image, so the icon row
+     * spans the same width as the image instead of sprawling wider */
     #bar {
         display: grid;
-        width: 50%;
-        justify-content: center;
+        width: min(217px, 100%);
+        margin-inline: auto;
+        grid-template-columns: repeat(3, 1fr);
         grid-template-areas:
             "span1 span1 span1"
             "link1 link2 link3"
             "bmac bmac bmac";
         grid-gap: 0.75rem 5px;
         padding-bottom: 0.75rem;
+    }
+
+    /* icon anchors keep their full third (so the row edges align with
+     * the image edges) while the icon itself centers inside it */
+    #bar > a:not(#buymeacoffe_link) {
+        display: flex;
+        justify-content: center;
     }
 </style>

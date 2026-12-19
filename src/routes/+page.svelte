@@ -982,6 +982,13 @@ current: {simonContext.currentSequence}</pre>
         background-color: rgba(154, 34, 87, 0.1);
         color: var(--device-color1);
     }
+    /* selected hover darkens: the stock hover:bg-device-color1/[.7]
+     * would render 70% burgundy over the white drawer and lighten the
+     * surface under the white label (measured 4.02:1); #701640 keeps
+     * white text at 11.18:1 and reads as a press-down state */
+    :global(button.selectedGameMode:hover) {
+        background-color: #701640;
+    }
 
     /* wrap before squeeze: unshrunk buttons fall to a second row on
      * narrow screens instead of wrapping their own labels */
