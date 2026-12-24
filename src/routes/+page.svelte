@@ -1003,8 +1003,16 @@ current: {simonContext.currentSequence}</pre>
      * board can never paint over either of the other rows */
     .layout {
         display: grid;
-        min-height: 100dvh;
+        min-height: 100vh;
         grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+
+    /* upgraded below where dvh units parse; a same-block second
+     * declaration would be dropped by the CSS minifier */
+    @supports (min-height: 100dvh) {
+        .layout {
+            min-height: 100dvh;
+        }
     }
 
     section {
@@ -1017,20 +1025,17 @@ current: {simonContext.currentSequence}</pre>
         min-height: 0;
     }
     .circle {
-        /* board size: 60vmin as before, but capped so the whole
-         * footprint fits the middle row; the outline is proportional
-         * to the board (0.093 x device-size, the old fixed 50px at
-         * the 540px desktop size), so the footprint is
-         * device-size x 1.186 and the caps divide the row size by
-         * that factor (100cqw/100cqh are the row's dimensions); the
-         * 60vmin fallback keeps the old size on engines without
-         * container query length units */
+        /* board size: 60vmin, capped to the middle row by the
+         * @supports-guarded declaration below; the outline is
+         * proportional to the board (0.093 x device-size, the old
+         * fixed 50px at the 540px desktop size), so the footprint
+         * is device-size x 1.186 and the caps divide the row
+         * dimensions (100cqw/100cqh) by that factor. The cap is
+         * guarded instead of declared twice here because an
+         * unguarded second declaration would win the cascade and
+         * only fail at computed-value time on engines without
+         * container units, where no fallback could then apply */
         --device-size: 60vmin;
-        --device-size: min(
-            60vmin,
-            calc(100cqw / 1.186),
-            calc(100cqh / 1.186)
-        );
         --pad_size: calc(var(--device-size, 60vmin) / 2);
         font-size: 7vmin;
         height: var(--device-size, 60vmin);
@@ -1040,6 +1045,19 @@ current: {simonContext.currentSequence}</pre>
         background-color: var(--borders-color);
         border-radius: 50%;
         position: relative;
+    }
+
+    /* top-level @supports (not nested in the rule above) so parsers
+     * without nesting can skip the whole block when container units
+     * are unsupported, leaving the base 60vmin declaration in force */
+    @supports (width: 1cqw) {
+        .circle {
+            --device-size: min(
+                60vmin,
+                calc(100cqw / 1.186),
+                calc(100cqh / 1.186)
+            );
+        }
     }
 
     .start {
@@ -1055,11 +1073,11 @@ current: {simonContext.currentSequence}</pre>
          * the verified sizes, the vmin term scales it down on short
          * or narrow viewports (4.2 not 4.3: at 320-360px wide the
          * wider value lets the label's widest chord overhang the
-         * circle by a sub-pixel step), and 0.07 x device-size ties
+         * circle by a sub-pixel step), and 0.068 x device-size ties
          * it to the actual circle diameter when the row caps the
-         * board below its vmin size */
+         * board below its vmin size, with headroom for wider fonts */
         font-weight: 600;
-        font-size: min(1rem, 4.2vmin, calc(var(--device-size, 60vmin) * 0.07));
+        font-size: min(1rem, 4.2vmin, calc(var(--device-size, 60vmin) * 0.068));
     }
 
     @media (min-width: 768px) {
@@ -1067,7 +1085,7 @@ current: {simonContext.currentSequence}</pre>
             font-size: min(
                 1.25rem,
                 4vmin,
-                calc(var(--device-size, 60vmin) * 0.07)
+                calc(var(--device-size, 60vmin) * 0.068)
             );
         }
     }
