@@ -69,7 +69,7 @@
         <img
             src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png"
             alt="Buy Me A Coffee"
-            style="width: 100%; height: auto; display: block;"
+            style="width: 100%; height: auto; display: block; aspect-ratio: 217 / 61;"
         />
     </a>
 </div>

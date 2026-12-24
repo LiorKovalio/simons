@@ -741,7 +741,7 @@
     <div class="flex items-center">
         <CloseButton
             on:click={() => (hidden1 = true)}
-            class="mb-4 dark:text-white p-3"
+            class="mb-4 dark:text-white p-3 focus:ring-device-color1 focus-visible:ring-4 focus-visible:ring-device-color1 focus-visible:ring-offset-2 focus-visible:outline-none"
         />
     </div>
     <div class="flex flex-col items-center space-y-1">
@@ -1023,14 +1023,19 @@ current: {simonContext.currentSequence}</pre>
         width: calc(var(--pad_size) / 2);
         aspect-ratio: 1;
         border: none;
-        /* title weight; keeps 16px under 768px where the circle is 56px */
+        /* title weight; the vmin clamp scales the label with the circle
+         * (the button is 15vmin across) so short viewports shrink the
+         * type instead of spilling it, while 1rem/1.25rem caps keep the
+         * already-verified sizes at normal viewports; coefficients are
+         * the largest that keep the label inside the circle at 320px
+         * and 844x390 while preserving 16px at 375px */
         font-weight: 600;
-        font-size: 1rem;
+        font-size: min(1rem, 4.3vmin);
     }
 
     @media (min-width: 768px) {
         .start {
-            font-size: 1.25rem;
+            font-size: min(1.25rem, 4vmin);
         }
     }
 
