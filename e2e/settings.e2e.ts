@@ -13,6 +13,43 @@ test('settings drawer: game modes, clamped step size, mute wiring', async ({ pag
 		/selectedGameMode/
 	);
 
+	// pin the mode-button colour contract in computed styles: selected
+	// is solid burgundy with white text, unselected is burgundy text on
+	// white, and the selected hover darkens instead of washing out
+	const modeColors = await page.evaluate(() => {
+		const selected =
+			document.querySelector('#gameModeSelector button.selectedGameMode')!;
+		const unselected =
+			document.querySelector('#gameModeSelector button.baseGameMode')!;
+		const pick = (el: Element) => {
+			const cs = getComputedStyle(el);
+			return { color: cs.color, backgroundColor: cs.backgroundColor };
+		};
+		return { selected: pick(selected), unselected: pick(unselected) };
+	});
+	expect(modeColors).toEqual({
+		selected: {
+			color: 'rgb(255, 255, 255)',
+			backgroundColor: 'rgb(154, 34, 87)',
+		},
+		unselected: {
+			color: 'rgb(154, 34, 87)',
+			backgroundColor: 'rgb(255, 255, 255)',
+		},
+	});
+	await page.getByRole('button', { name: 'Regular' }).hover();
+	await expect
+		.poll(() =>
+			page.evaluate(() =>
+				getComputedStyle(
+					document.querySelector(
+						'#gameModeSelector button.selectedGameMode'
+					)!
+				).backgroundColor
+			)
+		)
+		.toBe('rgb(112, 22, 64)');
+
 	// the solo step size clamps to its 1..10 range
 	const step = page.locator('#settingsStepSize');
 	await step.fill('3');
