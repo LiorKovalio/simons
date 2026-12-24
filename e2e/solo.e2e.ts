@@ -69,8 +69,9 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 
 	// the incomplete track is the pinned dark token, not the pale gray
 	// it replaced (that gray was barely distinguishable from the
-	// device surround); the fill colour is covered by the degree
-	// asserts above and must stay distinct from the track token
+	// device surround); the degree asserts above pin where the
+	// completed portion ends, this pins what the remaining track is
+	// coloured
 	await expect(ring).toHaveAttribute('style', /#6b605c 180deg 360deg/);
 	await expect(ring).not.toHaveAttribute('style', /gainsboro/);
 
