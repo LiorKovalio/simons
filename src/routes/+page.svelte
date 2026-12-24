@@ -900,7 +900,6 @@ current: {simonContext.currentSequence}</pre>
         id="circle"
         class="circle"
         style:display="block"
-        style:outline="50px solid var(--borders-color)"
     >
         {#if onMountDone}
             {#each simonContext.opts as color, i}
@@ -1018,21 +1017,26 @@ current: {simonContext.currentSequence}</pre>
         min-height: 0;
     }
     .circle {
-        /* board size: 60vmin as before, but capped so the board plus
-         * its 50px outline on either side always fits the middle row
-         * (100cqw/100cqh are that row's dimensions); the 60vmin
-         * fallback keeps the old size on engines without container
-         * query length units */
+        /* board size: 60vmin as before, but capped so the whole
+         * footprint fits the middle row; the outline is proportional
+         * to the board (0.093 x device-size, the old fixed 50px at
+         * the 540px desktop size), so the footprint is
+         * device-size x 1.186 and the caps divide the row size by
+         * that factor (100cqw/100cqh are the row's dimensions); the
+         * 60vmin fallback keeps the old size on engines without
+         * container query length units */
         --device-size: 60vmin;
         --device-size: min(
             60vmin,
-            calc(100cqw - 100px),
-            calc(100cqh - 100px)
+            calc(100cqw / 1.186),
+            calc(100cqh / 1.186)
         );
         --pad_size: calc(var(--device-size, 60vmin) / 2);
         font-size: 7vmin;
         height: var(--device-size, 60vmin);
         width: var(--device-size, 60vmin);
+        outline: calc(var(--device-size, 60vmin) * 0.093) solid
+            var(--borders-color);
         background-color: var(--borders-color);
         border-radius: 50%;
         position: relative;
