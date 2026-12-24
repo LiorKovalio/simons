@@ -638,7 +638,6 @@
     import ArcButton from "../lib/ArcButton.svelte";
     const degs = [270, 0, 180, 90];
     const border_color = "#c4bebb";
-    const device_size = "60vmin";
     const optProps = {
         red: {
             color: "#E52521",
@@ -857,6 +856,17 @@
     </div>
 </Drawer>
 
+<Alert
+    title={alert_data.title}
+    msg={alert_data.msg}
+    type={alert_data.type}
+    timeout={alert_data.timeout}
+    bind:hidden={alert_hidden}
+    on:click={resetAlert}
+    on:hide={resetAlert}
+/>
+
+<div class="layout">
 <header class="flex flex-col items-center my-6">
     <SettingsButton on:click={() => (hidden1 = false)}>
         <svg
@@ -884,8 +894,6 @@ current: {simonContext.currentSequence}</pre>
 
 <section
     style:--borders-color={border_color}
-    style:--device-size={device_size}
-    style:--pad_size="calc({device_size}/2)"
     class:my-6={!import.meta.env.PROD}
 >
     <div
@@ -937,18 +945,10 @@ current: {simonContext.currentSequence}</pre>
         </div>
     </div>
 </section>
-<Alert
-    title={alert_data.title}
-    msg={alert_data.msg}
-    type={alert_data.type}
-    timeout={alert_data.timeout}
-    bind:hidden={alert_hidden}
-    on:click={resetAlert}
-    on:hide={resetAlert}
-/>
 <footer>
     <LiorKBar />
 </footer>
+</div>
 
 <style>
     :global(:root) {
@@ -1000,16 +1000,39 @@ current: {simonContext.currentSequence}</pre>
         border-radius: 0 0.5rem 0.5rem 0;
     }
 
+    /* full-height flow layout: header / board / footer rows, so the
+     * board can never paint over either of the other rows */
+    .layout {
+        display: grid;
+        min-height: 100dvh;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+
     section {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
+        /* the middle row is the size container the board scales
+         * against; with container-type: size this row's height comes
+         * from the grid track, never from the board inside it */
+        container-type: size;
+        display: grid;
+        place-items: center;
+        min-height: 0;
     }
     .circle {
+        /* board size: 60vmin as before, but capped so the board plus
+         * its 50px outline on either side always fits the middle row
+         * (100cqw/100cqh are that row's dimensions); the 60vmin
+         * fallback keeps the old size on engines without container
+         * query length units */
+        --device-size: 60vmin;
+        --device-size: min(
+            60vmin,
+            calc(100cqw - 100px),
+            calc(100cqh - 100px)
+        );
+        --pad_size: calc(var(--device-size, 60vmin) / 2);
         font-size: 7vmin;
-        height: var(--device-size);
-        width: var(--device-size);
+        height: var(--device-size, 60vmin);
+        width: var(--device-size, 60vmin);
         background-color: var(--borders-color);
         border-radius: 50%;
         position: relative;
@@ -1023,19 +1046,25 @@ current: {simonContext.currentSequence}</pre>
         width: calc(var(--pad_size) / 2);
         aspect-ratio: 1;
         border: none;
-        /* title weight; the vmin clamp scales the label with the circle
-         * (the button is 15vmin across) so short viewports shrink the
-         * type instead of spilling it, while 1rem/1.25rem caps keep the
-         * already-verified sizes at normal viewports; coefficients are
-         * the largest that keep the label inside the circle at 320px
-         * and 844x390 while preserving 16px at 375px */
+        /* title weight; the label is capped three ways so it stays
+         * inside its circle at every board size: 1rem/1.25rem keep
+         * the verified sizes, the vmin term scales it down on short
+         * or narrow viewports (4.2 not 4.3: at 320-360px wide the
+         * wider value lets the label's widest chord overhang the
+         * circle by a sub-pixel step), and 0.07 x device-size ties
+         * it to the actual circle diameter when the row caps the
+         * board below its vmin size */
         font-weight: 600;
-        font-size: min(1rem, 4.3vmin);
+        font-size: min(1rem, 4.2vmin, calc(var(--device-size, 60vmin) * 0.07));
     }
 
     @media (min-width: 768px) {
         .start {
-            font-size: min(1.25rem, 4vmin);
+            font-size: min(
+                1.25rem,
+                4vmin,
+                calc(var(--device-size, 60vmin) * 0.07)
+            );
         }
     }
 
@@ -1079,8 +1108,7 @@ current: {simonContext.currentSequence}</pre>
     footer {
         display: flex;
         justify-content: center;
-        position: absolute;
-        bottom: 0;
-        width: 100%;
+        /* sits out home indicators and other OS-level insets */
+        padding-bottom: env(safe-area-inset-bottom, 0px);
     }
 </style>
