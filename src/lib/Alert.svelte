@@ -62,7 +62,7 @@
     <div
         class={divCls}
         role="alert"
-        in:fly={{ y: 200, duration: 1000 }}
+        in:fly={{ y: 200, duration: 200 }}
         out:fade
     >
         {#if title}
@@ -90,8 +90,11 @@
 <style>
     div {
         position: fixed;
-        width: 30dvw;
-        margin-left: -15dvw;
+        /* negative-half-width centering: unlike a translateX(-50%) base
+         * transform, it survives the fly transition's inline transform */
+        --width: min(28rem, calc(100vw - 2rem));
+        width: var(--width);
+        margin-left: calc(var(--width) / -2);
         left: 50%;
         top: 50%;
     }

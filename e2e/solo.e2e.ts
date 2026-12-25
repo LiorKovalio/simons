@@ -67,6 +67,14 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 		/conic-gradient\(transparent 0deg 180deg/
 	);
 
+	// the incomplete track is the pinned dark token, not the pale gray
+	// it replaced (that gray was barely distinguishable from the
+	// device surround); the degree asserts above pin where the
+	// completed portion ends, this pins what the remaining track is
+	// coloured
+	await expect(ring).toHaveAttribute('style', /#6b605c 180deg 360deg/);
+	await expect(ring).not.toHaveAttribute('style', /gainsboro/);
+
 	// a wrong second pad fails the game and raises the Fail alert in the
 	// error palette (red background and text), not the green success colours;
 	// the close icon is included because it renders via fill-current, so both

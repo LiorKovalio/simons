@@ -638,7 +638,6 @@
     import ArcButton from "../lib/ArcButton.svelte";
     const degs = [270, 0, 180, 90];
     const border_color = "#c4bebb";
-    const device_size = "60vmin";
     const optProps = {
         red: {
             color: "#E52521",
@@ -685,7 +684,7 @@
     let progress_ring_color = $derived(
         simonContext.sequence.length === simonContext.currentSequence.length
             ? "black"
-            : "gainsboro"
+            : "#6b605c"
     );
 
     let alert_data = $state({
@@ -741,11 +740,11 @@
     <div class="flex items-center">
         <CloseButton
             on:click={() => (hidden1 = true)}
-            class="mb-4 dark:text-white"
+            class="mb-4 dark:text-white p-3 focus:ring-device-color1 focus-visible:ring-4 focus-visible:ring-device-color1 focus-visible:ring-offset-2 focus-visible:outline-none"
         />
     </div>
     <div class="flex flex-col items-center space-y-1">
-        <div class="flex flex-row space-x-1" id="gameModeSelector">
+        <div class="flex flex-row flex-wrap justify-center gap-1" id="gameModeSelector">
             <SettingsButton
                 btnClass={isDaily === null &&
                 simonContext.mode === SimonModes.Solo
@@ -824,7 +823,7 @@
                     simonState === States.Win
                 )}
         >
-            repeat
+            Repeat
         </SettingsButton>
         {#if simonContext.mode === SimonModes.Duel}
             <br />
@@ -857,6 +856,17 @@
     </div>
 </Drawer>
 
+<Alert
+    title={alert_data.title}
+    msg={alert_data.msg}
+    type={alert_data.type}
+    timeout={alert_data.timeout}
+    bind:hidden={alert_hidden}
+    on:click={resetAlert}
+    on:hide={resetAlert}
+/>
+
+<div class="layout">
 <header class="flex flex-col items-center my-6">
     <SettingsButton on:click={() => (hidden1 = false)}>
         <svg
@@ -884,15 +894,12 @@ current: {simonContext.currentSequence}</pre>
 
 <section
     style:--borders-color={border_color}
-    style:--device-size={device_size}
-    style:--pad_size="calc({device_size}/2)"
     class:my-6={!import.meta.env.PROD}
 >
     <div
         id="circle"
         class="circle"
         style:display="block"
-        style:outline="50px solid var(--borders-color)"
     >
         {#if onMountDone}
             {#each simonContext.opts as color, i}
@@ -903,7 +910,7 @@ current: {simonContext.currentSequence}</pre>
                     bgcolor={border_color}
                     {activecolor}
                     size="var(--pad_size)"
-                    radius="310px"
+                    radius="115%"
                     rotation="{degs[i]}deg"
                     active={colorActive === color || allActive}
                     bind:disabled
@@ -919,7 +926,7 @@ current: {simonContext.currentSequence}</pre>
             <div class="transition-container">
                 {#if !forceHideStartButton && is_game_off}
                     <button
-                        class="start text-base"
+                        class="start"
                         on:click={startGame}
                         transition:scale>Simon</button
                     >
@@ -937,18 +944,10 @@ current: {simonContext.currentSequence}</pre>
         </div>
     </div>
 </section>
-<Alert
-    title={alert_data.title}
-    msg={alert_data.msg}
-    type={alert_data.type}
-    timeout={alert_data.timeout}
-    bind:hidden={alert_hidden}
-    on:click={resetAlert}
-    on:hide={resetAlert}
-/>
 <footer>
     <LiorKBar />
 </footer>
+</div>
 
 <style>
     :global(:root) {
@@ -968,30 +967,97 @@ current: {simonContext.currentSequence}</pre>
         border-radius: 0;
     }
 
-    :global(.baseGameMode) {
-        opacity: 50%;
+    /* unselected modes stay fully opaque: white surface with brand text
+     * and a 1px inner edge reads ~7.7:1 where the old 50% fade read
+     * ~2.6:1; inset shadow draws the edge without shifting layout */
+    :global(button.baseGameMode) {
+        background-color: white;
+        color: var(--device-color1);
+        box-shadow: inset 0 0 0 1px var(--device-color1);
     }
-    :global(.selectedGameMode) {
-        opacity: 100%;
+    /* out-specifies hover:bg-device-color1/[.7] so the white surface
+     * only warms up instead of flooding with brand color */
+    :global(button.baseGameMode:hover) {
+        background-color: rgba(154, 34, 87, 0.1);
+        color: var(--device-color1);
+    }
+    /* selected hover darkens: the stock hover:bg-device-color1/[.7]
+     * would render 70% burgundy over the white drawer and lighten the
+     * surface under the white label (measured 4.02:1); #701640 keeps
+     * white text at 11.18:1 and reads as a press-down state */
+    :global(button.selectedGameMode:hover) {
+        background-color: #701640;
+    }
+
+    /* wrap before squeeze: unshrunk buttons fall to a second row on
+     * narrow screens instead of wrapping their own labels */
+    #gameModeSelector > :global(*) {
+        flex-shrink: 0;
     }
 
     #gameModeSelector > :global(:last-child) {
         border-radius: 0 0.5rem 0.5rem 0;
     }
 
+    /* full-height flow layout: header / board / footer rows, so the
+     * board can never paint over either of the other rows */
+    .layout {
+        display: grid;
+        min-height: 100vh;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+
+    /* upgraded below where dvh units parse; a same-block second
+     * declaration would be dropped by the CSS minifier */
+    @supports (min-height: 100dvh) {
+        .layout {
+            min-height: 100dvh;
+        }
+    }
+
     section {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
+        /* the middle row is the size container the board scales
+         * against; with container-type: size this row's height comes
+         * from the grid track, never from the board inside it */
+        container-type: size;
+        display: grid;
+        place-items: center;
+        min-height: 0;
     }
     .circle {
+        /* board size: 60vmin, capped to the middle row by the
+         * @supports-guarded declaration below; the outline is
+         * proportional to the board (0.093 x device-size, the old
+         * fixed 50px at the 540px desktop size), so the footprint
+         * is device-size x 1.186 and the caps divide the row
+         * dimensions (100cqw/100cqh) by that factor. The cap is
+         * guarded instead of declared twice here because an
+         * unguarded second declaration would win the cascade and
+         * only fail at computed-value time on engines without
+         * container units, where no fallback could then apply */
+        --device-size: 60vmin;
+        --pad_size: calc(var(--device-size, 60vmin) / 2);
         font-size: 7vmin;
-        height: var(--device-size);
-        width: var(--device-size);
+        height: var(--device-size, 60vmin);
+        width: var(--device-size, 60vmin);
+        outline: calc(var(--device-size, 60vmin) * 0.093) solid
+            var(--borders-color);
         background-color: var(--borders-color);
         border-radius: 50%;
         position: relative;
+    }
+
+    /* top-level @supports (not nested in the rule above) so parsers
+     * without nesting can skip the whole block when container units
+     * are unsupported, leaving the base 60vmin declaration in force */
+    @supports (width: 1cqw) {
+        .circle {
+            --device-size: min(
+                60vmin,
+                calc(100cqw / 1.186),
+                calc(100cqh / 1.186)
+            );
+        }
     }
 
     .start {
@@ -1002,6 +1068,31 @@ current: {simonContext.currentSequence}</pre>
         width: calc(var(--pad_size) / 2);
         aspect-ratio: 1;
         border: none;
+        /* title weight; the label is capped three ways so it stays
+         * inside its circle at every board size: 1rem/1.25rem keep
+         * the verified sizes, the vmin term scales it down on short
+         * or narrow viewports (4.2 not 4.3: at 320-360px wide the
+         * wider value lets the label's widest chord overhang the
+         * circle by a sub-pixel step), and 0.068 x device-size ties
+         * it to the actual circle diameter when the row caps the
+         * board below its vmin size, with headroom for wider fonts */
+        font-weight: 600;
+        font-size: min(1rem, 4.2vmin, calc(var(--device-size, 60vmin) * 0.068));
+    }
+
+    @media (min-width: 768px) {
+        .start {
+            font-size: min(
+                1.25rem,
+                4vmin,
+                calc(var(--device-size, 60vmin) * 0.068)
+            );
+        }
+    }
+
+    .start:focus-visible {
+        outline: 3px solid var(--device-color1);
+        outline-offset: 2px;
     }
 
     .center {
@@ -1039,8 +1130,7 @@ current: {simonContext.currentSequence}</pre>
     footer {
         display: flex;
         justify-content: center;
-        position: absolute;
-        bottom: 0;
-        width: 100%;
+        /* sits out home indicators and other OS-level insets */
+        padding-bottom: env(safe-area-inset-bottom, 0px);
     }
 </style>

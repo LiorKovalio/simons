@@ -60,6 +60,12 @@
         pointer-events: none;
     }
 
+    /* keyboard-only focus cue, same burgundy as the other controls */
+    button:focus-visible {
+        outline: 3px solid var(--device-color1);
+        outline-offset: 2px;
+    }
+
     button.active {
         background-color: var(--activecolor);
         top: calc(-25px * cos(var(--popdir)));
