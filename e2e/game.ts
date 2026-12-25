@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-/** aria-labels of the four ArcButton pads (fgcolor values from +page.svelte). */
+/** aria-labels of the four SVG sector pads (fgcolor values from +page.svelte). */
 export const PAD_ARIA = {
 	red: 'Arc Button #E52521',
 	green: 'Arc Button #43B047',
@@ -11,7 +11,7 @@ export const PAD_ARIA = {
 export type PadColor = keyof typeof PAD_ARIA;
 
 export function pad(page: Page, color: PadColor) {
-	return page.locator(`button[aria-label="${PAD_ARIA[color]}"]`);
+	return page.locator(`[aria-label="${PAD_ARIA[color]}"]`);
 }
 
 /**
@@ -24,7 +24,7 @@ export function pad(page: Page, color: PadColor) {
  */
 export async function openGame(page: Page) {
 	await page.goto('/');
-	await expect(page.locator('button[aria-label^="Arc Button"]')).toHaveCount(4, {
+	await expect(page.locator('[aria-label^="Arc Button"]')).toHaveCount(4, {
 		timeout: 30_000,
 	});
 }
@@ -66,8 +66,8 @@ export async function observePlayback(
 					)
 				);
 				const buttons = Array.from(
-					document.querySelectorAll<HTMLButtonElement>(
-						'button[aria-label^="Arc Button"]'
+					document.querySelectorAll<SVGPathElement>(
+						'[aria-label^="Arc Button"]'
 					)
 				);
 				const activeColors = () =>
@@ -121,17 +121,19 @@ export async function observePlayback(
 }
 
 /**
- * Assert the pads carry the DOM `disabled` attribute for the whole first
- * playback. The watcher is armed before `trigger` runs, like
- * observePlayback, so the half-second all-pads cue cannot be missed: any
- * poll that catches a lit pad (the cue or a single-pad flash) while any
- * pad button is enabled fails on the spot, and the assert passes on the
- * rising edge of the first single-pad flash — the cue and the first flash
- * both sampled disabled.
+ * Assert the pads are locked out for the whole first playback: the
+ * SVG pads carry aria-disabled="true" with pointer-events: none
+ * (their replacement for the native disabled attribute). The watcher
+ * is armed before `trigger` runs, like observePlayback, so the
+ * half-second all-pads cue cannot be missed: any poll that catches a
+ * lit pad (the cue or a single-pad flash) while any pad is enabled
+ * fails on the spot, and the assert passes on the rising edge of the
+ * first single-pad flash — the cue and the first flash both sampled
+ * locked out.
  *
- * This is the lock for the withUserInputDisabled fix: while the pads are
- * disabled mid-playback the browser itself refuses the stray tap, so no
- * click can reach the live machine before the player's turn.
+ * This is the lock for the withUserInputDisabled fix: while the pads
+ * are locked out mid-playback their pointer-events are none, so no
+ * stray tap can reach the live machine before the player's turn.
  */
 export async function expectPadsDisabledDuringFirstPlayback(
 	page: Page,
@@ -142,8 +144,8 @@ export async function expectPadsDisabledDuringFirstPlayback(
 		({ timeoutMs }) =>
 			new Promise<void>((resolve, reject) => {
 				const buttons = Array.from(
-					document.querySelectorAll<HTMLButtonElement>(
-						'button[aria-label^="Arc Button"]'
+					document.querySelectorAll<SVGPathElement>(
+						'[aria-label^="Arc Button"]'
 					)
 				);
 				const deadline = Date.now() + timeoutMs;
@@ -151,11 +153,18 @@ export async function expectPadsDisabledDuringFirstPlayback(
 				let padWasLit = false;
 				const timer = setInterval(() => {
 					const lit = buttons.filter((b) => b.classList.contains('active'));
-					if (lit.length > 0 && buttons.some((b) => !b.disabled)) {
+					if (
+						lit.length > 0 &&
+						buttons.some(
+							(b) =>
+								b.getAttribute('aria-disabled') !== 'true' ||
+								getComputedStyle(b).pointerEvents !== 'none'
+						)
+					) {
 						clearInterval(timer);
 						reject(
 							new Error(
-								'pads clickable during playback: a lit pad was sampled while pad buttons were enabled'
+								'pads clickable during playback: a lit pad was sampled while a pad was not aria-disabled or still received pointer events'
 							)
 						);
 						return;
