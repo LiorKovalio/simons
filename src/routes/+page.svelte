@@ -637,23 +637,27 @@
 
     // SVG sector board geometry, derived in a 200x200 viewBox centred
     // at (100, 100): each pad fills its quadrant between inner
-    // radius 25 (the centre overlay is 25% of the device across)
-    // and outer radius 98, bounded not by radial lines but by the
-    // straight lines 2.15 units either side of the quadrant axes
-    // (x = +/-2.15, y = +/-2.15 relative to centre), so the cross
-    // gap is a constant 4.3 units wide from centre to rim instead
-    // of narrowing toward the middle. Arc endpoints sit where
-    // those lines meet the radii: sqrt(98^2 - 2.15^2) = 97.98 and
-    // sqrt(25^2 - 2.15^2) = 24.91. Quadrant assignment matches the
-    // old rotated pads: red top-left, green top-right, yellow
-    // bottom-left, blue bottom-right. The active pop moves 9 user
-    // units along the quadrant bisector (dx/dy below), so the
-    // displacement scales with the board.
+    // radius 50 and outer radius 98, bounded not by radial lines but
+    // by the straight lines 2.15 units either side of the quadrant
+    // axes (x = +/-2.15, y = +/-2.15 relative to centre), so the
+    // cross gap is a constant 4.3 units wide from centre to rim
+    // instead of narrowing toward the middle. Arc endpoints sit
+    // where those lines meet the radii: sqrt(98^2 - 2.15^2) = 97.98
+    // and sqrt(50^2 - 2.15^2) = 49.95. The inner radius matches the
+    // centre disc edge (the disc is 50% of the device across), so
+    // idle rendering is unchanged — the smaller inner arc was
+    // hidden under the opaque disc anyway — while a popping sector's
+    // inner arc emerges from behind the disc and the motion reads
+    // as rigid. Quadrant assignment matches the old rotated pads:
+    // red top-left, green top-right, yellow bottom-left, blue
+    // bottom-right. The active pop moves 9 user units along the
+    // quadrant bisector (dx/dy below), so the displacement scales
+    // with the board.
     const sectorPaths: Record<string, string> = {
-        red: "M 2.02 97.85 A 98 98 0 0 1 97.85 2.02 L 97.85 75.09 A 25 25 0 0 0 75.09 97.85 Z",
-        green: "M 102.15 2.02 A 98 98 0 0 1 197.98 97.85 L 124.91 97.85 A 25 25 0 0 0 102.15 75.09 Z",
-        yellow: "M 97.85 197.98 A 98 98 0 0 1 2.02 102.15 L 75.09 102.15 A 25 25 0 0 0 97.85 124.91 Z",
-        blue: "M 197.98 102.15 A 98 98 0 0 1 102.15 197.98 L 102.15 124.91 A 25 25 0 0 0 124.91 102.15 Z",
+        red: "M 2.02 97.85 A 98 98 0 0 1 97.85 2.02 L 97.85 50.05 A 50 50 0 0 0 50.05 97.85 Z",
+        green: "M 102.15 2.02 A 98 98 0 0 1 197.98 97.85 L 149.95 97.85 A 50 50 0 0 0 102.15 50.05 Z",
+        yellow: "M 97.85 197.98 A 98 98 0 0 1 2.02 102.15 L 50.05 102.15 A 50 50 0 0 0 97.85 149.95 Z",
+        blue: "M 197.98 102.15 A 98 98 0 0 1 102.15 197.98 L 102.15 149.95 A 50 50 0 0 0 149.95 102.15 Z",
     };
     const sectorPops: Record<string, [number, number]> = {
         red: [-6.36, -6.36],
