@@ -635,8 +635,58 @@
         }
     }
 
-    import ArcButton from "../lib/ArcButton.svelte";
-    const degs = [270, 0, 180, 90];
+    // SVG sector board geometry, derived in a 200x200 viewBox centred
+    // at (100, 100): each pad fills its quadrant between inner
+    // radius 50 and outer radius 98, bounded not by radial lines but
+    // by the straight lines 2.15 units either side of the quadrant
+    // axes (x = +/-2.15, y = +/-2.15 relative to centre), so the
+    // cross gap is a constant 4.3 units wide from centre to rim
+    // instead of narrowing toward the middle. Arc endpoints sit
+    // where those lines meet the radii: sqrt(98^2 - 2.15^2) = 97.98
+    // and sqrt(50^2 - 2.15^2) = 49.95. The inner radius matches the
+    // centre disc edge (the disc is 50% of the device across), so
+    // idle rendering is unchanged — the smaller inner arc was
+    // hidden under the opaque disc anyway — while a popping sector's
+    // inner arc emerges from behind the disc and the motion reads
+    // as rigid. Quadrant assignment matches the old rotated pads:
+    // red top-left, green top-right, yellow bottom-left, blue
+    // bottom-right. The active pop moves 9 user units along the
+    // quadrant bisector (dx/dy below), so the displacement scales
+    // with the board.
+    const sectorPaths: Record<string, string> = {
+        red: "M 2.02 97.85 A 98 98 0 0 1 97.85 2.02 L 97.85 50.05 A 50 50 0 0 0 50.05 97.85 Z",
+        green: "M 102.15 2.02 A 98 98 0 0 1 197.98 97.85 L 149.95 97.85 A 50 50 0 0 0 102.15 50.05 Z",
+        yellow: "M 97.85 197.98 A 98 98 0 0 1 2.02 102.15 L 50.05 102.15 A 50 50 0 0 0 97.85 149.95 Z",
+        blue: "M 197.98 102.15 A 98 98 0 0 1 102.15 197.98 L 102.15 149.95 A 50 50 0 0 0 149.95 102.15 Z",
+    };
+    const sectorPops: Record<string, [number, number]> = {
+        red: [-6.36, -6.36],
+        green: [6.36, -6.36],
+        yellow: [-6.36, 6.36],
+        blue: [6.36, 6.36],
+    };
+
+    async function handlePad(color: string) {
+        if (disabled) return;
+        await lightPad(color);
+        simonSend({ type: Events.Click, opt: color });
+    }
+
+    function handlePadKeydown(event: KeyboardEvent, color: string) {
+        if (disabled) return;
+        if (event.key === "Enter") {
+            // some engines synthesize a click for role=button on
+            // Enter keydown; preventDefault stops a double-fire
+            event.preventDefault();
+            void handlePad(color);
+        } else if (event.key === " " && !event.repeat) {
+            // space would otherwise scroll the page; buttons
+            // activate on keydown for Enter, handled here for both
+            event.preventDefault();
+            void handlePad(color);
+        }
+    }
+
     const border_color = "#c4bebb";
     const optProps = {
         red: {
@@ -902,24 +952,26 @@ current: {simonContext.currentSequence}</pre>
         style:display="block"
     >
         {#if onMountDone}
-            {#each simonContext.opts as color, i}
-                {@const { color: fgcolor, active: activecolor } =
-                    optProps[color as keyof typeof optProps]}
-                <ArcButton
-                    {fgcolor}
-                    bgcolor={border_color}
-                    {activecolor}
-                    size="var(--pad_size)"
-                    radius="115%"
-                    rotation="{degs[i]}deg"
-                    active={colorActive === color || allActive}
-                    bind:disabled
-                    on:click={async () => {
-                        await lightPad(color);
-                        simonSend({ type: Events.Click, opt: color });
-                    }}
-                />
-            {/each}
+            <svg class="board" viewBox="0 0 200 200">
+                <circle cx="100" cy="100" r="98" fill="var(--borders-color)" />
+                {#each simonContext.opts as color}
+                    {@const { color: fgcolor, active: activecolor } =
+                        optProps[color as keyof typeof optProps]}
+                    {@const pop = sectorPops[color]}
+                    <path
+                        d={sectorPaths[color]}
+                        class="pad"
+                        class:active={colorActive === color || allActive}
+                        style="--idle:{fgcolor}; --active-color:{activecolor}; --dx:{pop[0]}; --dy:{pop[1]}"
+                        role="button"
+                        aria-label="Arc Button {fgcolor}"
+                        aria-disabled={disabled}
+                        tabindex={disabled ? -1 : 0}
+                        on:click={() => handlePad(color)}
+                        on:keydown={(event) => handlePadKeydown(event, color)}
+                    />
+                {/each}
+            </svg>
         {/if}
 
         <div class="center">
@@ -1057,6 +1109,65 @@ current: {simonContext.currentSequence}</pre>
                 calc(100cqw / 1.186),
                 calc(100cqh / 1.186)
             );
+        }
+    }
+
+    /* the SVG board fills the circle exactly (square box, viewBox
+     * meets); pad state rides custom properties like the old
+     * component's did */
+    .board {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        /* the active pop translates sectors past the viewBox edge;
+         * let them paint over the outline ring instead of clipping
+         * flat at the box edge (no ancestor clips overflow) */
+        overflow: visible;
+    }
+
+    .pad {
+        fill: var(--idle);
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition:
+            transform 100ms linear,
+            fill 100ms linear;
+    }
+
+    .pad.active {
+        fill: var(--active-color);
+        /* pop along the quadrant bisector, in user units so it
+         * scales with the rendered board at every size */
+        transform: translate(
+            calc(var(--dx) * 1px),
+            calc(var(--dy) * 1px)
+        );
+    }
+
+    /* disabled pads look exactly as they did as buttons (colour
+     * unchanged); only input is refused, here and in the handler
+     * guard, while aria-disabled carries the state accessibly */
+    .pad[aria-disabled="true"] {
+        pointer-events: none;
+    }
+
+    .pad:focus {
+        outline: none;
+    }
+
+    /* sector-shaped focus cue; non-scaling-stroke keeps it a
+     * constant screen width at every board size */
+    .pad:focus-visible {
+        stroke: var(--device-color1);
+        stroke-width: 3px;
+        vector-effect: non-scaling-stroke;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .pad:hover {
+            fill: var(--active-color);
         }
     }
 
