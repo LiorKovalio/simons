@@ -90,6 +90,9 @@
 <style>
     div {
         position: fixed;
+        /* paint above the board's positioned descendants regardless
+         * of DOM order, but below the settings drawer (z-50) */
+        z-index: 40;
         /* negative-half-width centering: unlike a translateX(-50%) base
          * transform, it survives the fly transition's inline transform */
         --width: min(28rem, calc(100vw - 2rem));
