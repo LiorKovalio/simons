@@ -85,6 +85,27 @@ test('solo random: start, replay the watched sequence, fail, restart', async ({ 
 	const alert = page.locator('[role="alert"]');
 	await expect(alert).toBeVisible();
 	await expect(alert.locator('strong')).toHaveText('Fail');
+
+	// occlusion guard: visibility alone does not prove the alert paints
+	// on top — it once sat fully covered by the board with correct
+	// rect and styles while every assert here passed, so the topmost
+	// element at the alert's centre and at its title must resolve
+	// inside the alert itself
+	const occlusion = await alert.evaluate((el) => {
+		const topAt = (target: Element) => {
+			const r = target.getBoundingClientRect();
+			const hit = document.elementFromPoint(
+				r.x + r.width / 2,
+				r.y + r.height / 2
+			);
+			return hit !== null && hit.closest('[role="alert"]') === el;
+		};
+		return {
+			centre: topAt(el),
+			title: topAt(el.querySelector('strong')!),
+		};
+	});
+	expect(occlusion).toEqual({ centre: true, title: true });
 	const palette = await alert.evaluate((el) => {
 		const cs = getComputedStyle(el);
 		const icon = el.querySelector('button[aria-label="Close"] svg')!;
