@@ -207,6 +207,13 @@
             if (duelEnded || matchChannel == null) {
                 return;
             }
+            // an unsubscribed channel has no trustworthy member snapshot
+            // (pusher-js resets members on disconnect): that is our own
+            // connection being down, not the opponent leaving
+            if (!matchChannel.subscribed) {
+                endDuel("connection-lost");
+                return;
+            }
             // a resubscribe-absence re-arm ends as opponent-left only if
             // the opponent is still missing at expiry; presence clears it
             const decision = resubscribeAbsenceDecision({
@@ -457,6 +464,7 @@
                     return;
                 }
                 maybeStartDuel();
+                reconcileInputLock();
             } catch (err) {
                 console.error("match member_added handling failed", err);
             }
@@ -831,7 +839,6 @@
             try {
                 duelConnection = "ready";
                 reconnecting = false;
-                clearGraceTimer();
                 roster = rosterFromSnapshot(presenceMembers(channel));
                 if (
                     alert_data.title === "Reconnecting" ||
@@ -1108,6 +1115,19 @@
                     matchChannel == null ||
                     (matchChannel as PusherTypes.PresenceChannel).subscribed;
                 if (duelConnection !== "ready" || reconnecting || !matchReady) {
+                    return;
+                }
+                // a seen opponent who is currently absent (grace re-arm
+                // window) must also hold the lock: clicks would relay
+                // into an empty match channel and silently desync
+                if (
+                    matchChannel != null &&
+                    expectedOpponentUserId != null &&
+                    (duelStarted || opponentSeenInMatch) &&
+                    !presenceMembers(matchChannel).some(
+                        (m) => m.userId === expectedOpponentUserId
+                    )
+                ) {
                     return;
                 }
             }
