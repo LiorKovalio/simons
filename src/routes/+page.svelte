@@ -572,7 +572,15 @@
                 return;
             }
             pendingOutgoing = invite;
-            pendingIncoming = null;
+            // counter-inviting while holding their invite: keep only
+            // the tie-break winner, mirroring the other side's handler
+            if (pendingIncoming != null) {
+                if (winningInvite(invite, pendingIncoming) === pendingIncoming) {
+                    pendingOutgoing = null;
+                } else {
+                    pendingIncoming = null;
+                }
+            }
             inviteError = null;
             inviteAmbiguous = [];
             alert_data = {
@@ -1734,7 +1742,11 @@
         </svg>
     </SettingsButton>
     {#if !import.meta.env.PROD}
-        <pre>
+        <pre
+            data-testid="machine-state"
+            data-state={simonState}
+            data-connection={duelConnection}
+        >
 simonState: {simonState}
 mode: {simonContext.mode}
 sequence: {simonContext.sequence}
