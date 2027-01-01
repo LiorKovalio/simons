@@ -14,11 +14,23 @@
         SimonModes,
     } from "../lib/simonLogic";
     import { sleep } from "../lib/sleep";
+    import { validateClientEvent } from "../lib/clientEvents";
     import {
-        validateClientClick,
-        validateClientEvent,
-        validatePairedPlayers,
-    } from "../lib/clientEvents";
+        connectionDecision,
+        duelEndDecision,
+        pairRoles,
+        parseInvite,
+        parseInviteReply,
+        parseRemoteClick,
+        removeMember,
+        resolveDisplayName,
+        rosterFromSnapshot,
+        upsertMember,
+        winningInvite,
+        type DuelEndReason,
+        type Invite,
+        type LobbyMember,
+    } from "../lib/duelProtocol";
 
     /** @type {import('./$types').LayoutData} */
     let { data } = $props();
@@ -68,20 +80,11 @@
                         onFail();
                     }
                     disabled = true;
-                    if (pusher_private_user_channel != null) {
-                        console.log("trigger", "client-ioendgame", {
-                            state: state.value,
-                            sequence: state.context.sequence,
-                            currentSequence: state.context.currentSequence,
-                        });
-                        pusher_private_user_channel.trigger(
-                            "client-ioendgame",
-                            {
-                                state: state.value,
-                                sequence: state.context.sequence,
-                                currentSequence: state.context.currentSequence,
-                            }
-                        );
+                    // duel endgame: tell the opponent, then tear the match
+                    // down keeping the lobby connection for a rematch; the
+                    // terminal alert below still owns Win/Fail presentation
+                    if (matchChannel != null) {
+                        endDuel("self-ended");
                     }
                     // a loss raises the persistent error alert; a win keeps
                     // the success styling and auto-hides after 4 seconds
@@ -91,8 +94,6 @@
                         type: state.value === States.Win ? "info" : "error",
                         timeout: state.value === States.Win ? 4000 : 0,
                     };
-                    unsubscribe();
-                    unsubscribe_me();
 
                     if (isDaily != null) {
                         setGameMode(SimonModes.Solo);
@@ -104,38 +105,10 @@
             }
         });
 
-        const unsubEvent = simonService.on("*", (event: any) => {
-            if (!import.meta.env.PROD) {
-                console.dir(event);
-            }
-            switch (event.type) {
-                case Events.Click:
-                    if (
-                        simonContext.mode === SimonModes.Duel &&
-                        pusher_private_user_channel != null
-                    ) {
-                        const e = event as { type: Events.Click; opt: string };
-                        if (
-                            simonState === States.WaitingForUser ||
-                            simonState === States.WaitingForExtension
-                        ) {
-                            pusher_private_user_channel.trigger(
-                                "client-ioclicked",
-                                {
-                                    opt: e.opt,
-                                }
-                            );
-                        }
-                    }
-                    break;
-            }
-        });
-
         simonService.start();
 
         return () => {
             unsubTransition.unsubscribe();
-            unsubEvent.unsubscribe();
         };
     });
 
@@ -153,7 +126,6 @@
     let allActive = $state(false);
     let colorActive = $state("");
     let input_username = $state("");
-    let paired_players = $state<string[]>([]);
 
     const STEP_MIN = 1;
     const STEP_MAX = 10;
@@ -172,153 +144,679 @@
         audioContextInited = true;
     };
 
-    // pusher connection vars
+    // pusher connection vars: presence lobby for discovery, one presence
+    // match channel per duel. Pusher is constructed only in connect(),
+    // which runs only after Duel mode is chosen, so solo stays hermetic.
     let pusher: Pusher | null = $state(null);
-    let pusher_private_user_channel: PusherTypes.Channel | null = $state(null);
-    let other_subscriptions = $state<string[]>([]);
-    function onPusherSubscriptionError(status: any) {
-        console.error(
-            "Error",
-            "Subscription error occurred. Please restart the app"
-        );
-        alert_data = {
-            title: "Error",
-            msg: "Subscription error occurred. Please reload the page",
-            type: "error",
-            timeout: 4000,
-        };
+    let lobbyChannel: PusherTypes.PresenceChannel | null = $state(null);
+    let matchChannel: PusherTypes.PresenceChannel | null = $state(null);
+    let roster = $state<LobbyMember[]>([]);
+    let opponentUserId = $state<string | null>(null);
+    let opponentName = $state<string | null>(null);
+    let myUserId: string | null = null;
+    let myName = $state("");
+    let duelConnection = $state<"disconnected" | "connecting" | "ready" | "error">(
+        "disconnected"
+    );
+    let reconnecting = $state(false);
+    let pendingOutgoing = $state<Invite | null>(null);
+    let pendingIncoming = $state<Invite | null>(null);
+    let inviteTargetName = $state("");
+    let inviteError = $state<string | null>(null);
+    let inviteAmbiguous = $state<LobbyMember[]>([]);
+    let duelEnded = true;
+    let duelStarted = false;
+    let lobbyBindsAttached = false;
+    let matchBindsAttached = false;
+    let intentionalDisconnect = false;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    const GRACE_MS = 25_000;
+
+    function newConnectionId(): string {
+        return typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
 
-    function maybePair(
-        username: string,
-        event_name: string,
-        data: { players: string[] }
-    ): boolean {
-        // read the live snapshot: pairing arrives from async callbacks,
-        // where the reactive state may be stale
-        const currentState = simonService.getSnapshot().value;
-        if (
-            currentState === States.Off ||
-            currentState === States.Fail ||
-            currentState === States.Win
-        ) {
-            forceHideStartButton = false;
-            console.log(`got event "${event_name}" with data:`, data);
-            if ("players" in data && data.players.length > 1) {
-                const myTurn = data.players[0] === username;
-                console.log("myTurn?", myTurn);
-                disabled = !myTurn;
-
-                paired_players = data.players;
-                data.players.forEach((p: string) => {
-                    if (p !== username) {
-                        console.log(username, "working with", p);
-                        alert_data = {
-                            title: "Pairing",
-                            msg: p,
-                            type: "info",
-                            timeout: 4000,
-                        };
-                        setTransportToOther(p, data.players);
-                    }
-                });
-
-                simonSend({
-                    type: Events.Start,
-                    myTurn: myTurn,
-                });
-                return true;
-            } else {
-                console.error("bad data. missing players");
-            }
-        } else {
-            console.error("not waiting for pairing");
+    function clearGraceTimer() {
+        if (graceTimer != null) {
+            clearTimeout(graceTimer);
+            graceTimer = null;
         }
-        return false;
     }
 
-    function setTransportToOther(p: string, players: string[]) {
-        const channel_name = `private-user-${p}`;
-        other_subscriptions = [...other_subscriptions, channel_name];
-        const pc = pusher!.subscribe(channel_name);
-        pc.bind("pusher:subscription_error", onPusherSubscriptionError);
+    function armGraceTimer() {
+        if (matchChannel == null) {
+            return;
+        }
+        clearGraceTimer();
+        graceTimer = setTimeout(() => {
+            graceTimer = null;
+            if (!duelEnded && matchChannel != null) {
+                endDuel("connection-lost");
+            }
+        }, GRACE_MS);
+    }
 
-        pc.bind("pusher:subscription_succeeded", (data: any) => {
-            console.log("opponent subscription ok: ", data);
+    function endDuel(reason: DuelEndReason) {
+        try {
+            if (duelEnded) {
+                return;
+            }
+            duelEnded = true;
+            clearGraceTimer();
+            const snap = simonService.getSnapshot();
+            const decision = duelEndDecision(String(snap.value), reason);
+            if (reason === "self-ended" && matchChannel != null) {
+                try {
+                    const ok = matchChannel.trigger("client-ioendgame", {
+                        state: snap.value,
+                    });
+                    if (ok === false) {
+                        console.warn("duel endgame trigger not delivered");
+                    }
+                } catch (err) {
+                    console.error("duel endgame trigger failed", err);
+                }
+            }
+            if (decision.abort) {
+                simonSend({ type: Events.Abort });
+            }
+            if (decision.showAlert) {
+                alert_data = {
+                    title: reason === "opponent-left" ? "Opponent left" : "Connection lost",
+                    msg:
+                        reason === "opponent-left"
+                            ? "Your opponent disconnected."
+                            : "The connection dropped and the duel ended.",
+                    type: "error",
+                    timeout: 0,
+                };
+            }
+            if (matchChannel != null && pusher != null) {
+                try {
+                    pusher.unsubscribe(matchChannel.name);
+                } catch (err) {
+                    console.error("match unsubscribe failed", err);
+                }
+            }
+            matchChannel = null;
+            matchBindsAttached = false;
+            opponentUserId = null;
+            opponentName = null;
+            pendingOutgoing = null;
+            pendingIncoming = null;
+            inviteAmbiguous = [];
+            inviteError = null;
+            duelStarted = false;
+            reconnecting = false;
+            forceHideStartButton = false;
+            disabled = true;
+        } catch (err) {
+            console.error("endDuel failed", err);
+        }
+    }
+
+    function presenceMembers(channel: any): LobbyMember[] {
+        const out: LobbyMember[] = [];
+        try {
+            channel?.members?.each((m: any) => {
+                if (m?.id) {
+                    out.push({
+                        userId: String(m.id),
+                        name: typeof m.info?.name === "string" ? m.info.name : String(m.id),
+                    });
+                }
+            });
+        } catch (err) {
+            console.error("presence members read failed", err);
+        }
+        return out;
+    }
+
+    function refreshOpponentFromMatch() {
+        if (matchChannel == null || myUserId == null) {
+            return;
+        }
+        const other = presenceMembers(matchChannel).find((m) => m.userId !== myUserId);
+        if (other) {
+            opponentUserId = other.userId;
+            opponentName = other.name;
+        }
+    }
+
+    function maybeStartDuel() {
+        try {
+            if (duelEnded || duelStarted || matchChannel == null || myUserId == null) {
+                return;
+            }
+            refreshOpponentFromMatch();
+            if (opponentUserId == null) {
+                return;
+            }
+            const stateValue = simonService.getSnapshot().value;
+            if (
+                stateValue !== States.Off &&
+                stateValue !== States.Fail &&
+                stateValue !== States.Win
+            ) {
+                return;
+            }
+            const roles = pairRoles(myUserId, opponentUserId);
+            duelStarted = true;
+            pendingOutgoing = null;
+            pendingIncoming = null;
+            inviteAmbiguous = [];
+            inviteError = null;
+            forceHideStartButton = true;
+            disabled = !roles.myTurn;
             alert_data = {
                 title: "Paired",
-                msg: pc.name,
+                msg: opponentName,
                 type: "info",
                 timeout: 4000,
             };
-
-            pc.trigger("client-paired", { players: players });
-
-            pc.bind("client-ioclicked", (data: any, metadata: any) => {
-                const snap = simonService.getSnapshot();
-                const opt = validateClientClick(
-                    data,
-                    snap.context.opts,
-                    metadata,
-                    pc.name.startsWith("presence-") ? p : undefined
-                );
-                if (opt === null) {
-                    console.error(`ignoring malformed click from opponent (${p})`);
-                    return;
-                }
-                if (snap.value === States.WaitingForOpponent) {
-                    console.log(`opponent (${p}) clicked : "${opt}"`);
-                    simonSend({
-                        type: Events.Click,
-                        opt: opt,
-                    });
-                } else {
-                    console.error(`not expecting opponent (${p}) play`);
-                }
-            });
-
-            pc.bind("client-ioendgame", (data: any, metadata: any) => {
-                if (
-                    !validateClientEvent(
-                        data,
-                        metadata,
-                        pc.name.startsWith("presence-") ? p : undefined
-                    )
-                ) {
-                    console.error(`ignoring malformed endgame from opponent (${p})`);
-                    return;
-                }
-                console.log(`opponent (${p}) endgame:`, data);
-                unsubscribe();
-                unsubscribe_me();
-                forceHideStartButton = false;
-            });
-        });
-    }
-
-    let setPusherConnection: () => string | null = () => {
-        return null;
-    };
-
-    function unsubscribe() {
-        other_subscriptions.forEach((name) => pusher?.unsubscribe(name));
-        other_subscriptions = [];
-        paired_players = [];
-    }
-
-    function unsubscribe_me() {
-        if (pusher !== null && pusher_private_user_channel !== null) {
-            pusher.unsubscribe(pusher_private_user_channel.name);
-            pusher_private_user_channel = null;
-            is_connected = false;
+            simonSend({ type: Events.Start, myTurn: roles.myTurn });
+        } catch (err) {
+            console.error("maybeStartDuel failed", err);
         }
     }
 
-    function closeConnection() {
-        if (pusher != null) {
-            unsubscribe();
-            pusher.disconnect();
-            pusher = null;
+    function bindMatchChannel(channel: PusherTypes.PresenceChannel) {
+        if (matchBindsAttached) {
+            return;
+        }
+        matchBindsAttached = true;
+        channel.bind("pusher:subscription_error", (status: any) => {
+            console.error("match subscription error", status);
+            if (!duelEnded) {
+                endDuel("connection-lost");
+            }
+        });
+        channel.bind("pusher:subscription_succeeded", () => {
+            try {
+                refreshOpponentFromMatch();
+                maybeStartDuel();
+            } catch (err) {
+                console.error("match subscription handling failed", err);
+            }
+        });
+        channel.bind("pusher:member_added", (member: any) => {
+            try {
+                if (member?.id && member.id !== myUserId) {
+                    opponentUserId = String(member.id);
+                    opponentName =
+                        typeof member.info?.name === "string" ? member.info.name : null;
+                }
+                maybeStartDuel();
+            } catch (err) {
+                console.error("match member_added handling failed", err);
+            }
+        });
+        channel.bind("pusher:member_removed", (member: any) => {
+            try {
+                if (member?.id && member.id === opponentUserId) {
+                    endDuel("opponent-left");
+                }
+            } catch (err) {
+                console.error("match member_removed handling failed", err);
+            }
+        });
+        channel.bind("client-ioclicked", (data: any, metadata: any) => {
+            try {
+                const snap = simonService.getSnapshot();
+                const opt = parseRemoteClick(
+                    data,
+                    snap.context.opts,
+                    metadata,
+                    opponentUserId ?? undefined
+                );
+                if (opt === null) {
+                    console.error("ignoring malformed duel click");
+                    return;
+                }
+                if (snap.value === States.WaitingForOpponent) {
+                    simonSend({ type: Events.Click, opt: opt });
+                } else {
+                    console.error("not expecting opponent play");
+                }
+            } catch (err) {
+                console.error("duel click handling failed", err);
+            }
+        });
+        channel.bind("client-ioendgame", (data: any, metadata: any) => {
+            try {
+                if (!validateClientEvent(data, metadata, opponentUserId ?? undefined)) {
+                    console.error("ignoring malformed duel endgame");
+                    return;
+                }
+                endDuel("opponent-ended");
+            } catch (err) {
+                console.error("duel endgame handling failed", err);
+            }
+        });
+    }
+
+    function joinGame(invite: Invite) {
+        try {
+            if (pusher == null || myUserId == null) {
+                return;
+            }
+            const channelName = `presence-game-${invite.gameId}`;
+            if (matchChannel?.name === channelName) {
+                return;
+            }
+            duelEnded = false;
+            duelStarted = false;
+            matchBindsAttached = false;
+            pendingOutgoing = null;
+            pendingIncoming = null;
+            inviteAmbiguous = [];
+            inviteError = null;
+            matchChannel = pusher.subscribe(
+                channelName
+            ) as PusherTypes.PresenceChannel;
+            bindMatchChannel(matchChannel);
+            forceHideStartButton = true;
+        } catch (err) {
+            console.error("joinGame failed", err);
+        }
+    }
+
+    function sendInvite(member: LobbyMember) {
+        try {
+            if (lobbyChannel == null || myUserId == null) {
+                return;
+            }
+            const invite: Invite = {
+                inviteId: newConnectionId(),
+                gameId: newConnectionId(),
+                fromUserId: myUserId,
+                toUserId: member.userId,
+                fromName: myName,
+            };
+            pendingOutgoing = invite;
+            pendingIncoming = null;
+            inviteError = null;
+            inviteAmbiguous = [];
+            forceHideStartButton = true;
+            const ok = lobbyChannel.trigger("client-duel-invite", invite);
+            if (ok === false) {
+                console.warn("duel invite trigger not delivered");
+            }
+            alert_data = {
+                title: "Invite sent",
+                msg: member.name,
+                type: "info",
+                timeout: 4000,
+            };
+        } catch (err) {
+            console.error("sendInvite failed", err);
+        }
+    }
+
+    function inviteByName() {
+        const name = inviteTargetName.trim();
+        inviteError = null;
+        inviteAmbiguous = [];
+        if (name.length === 0) {
+            inviteError = "Enter a name to invite";
+            return;
+        }
+        const resolved = resolveDisplayName(roster, name, myUserId ?? "");
+        if (resolved.kind === "none") {
+            inviteError = `"${name}" is not online`;
+            return;
+        }
+        if (resolved.kind === "ambiguous") {
+            inviteAmbiguous = resolved.matches;
+            return;
+        }
+        sendInvite(resolved.member);
+    }
+
+    function cancelOutgoing() {
+        const invite = pendingOutgoing;
+        if (invite == null) {
+            return;
+        }
+        pendingOutgoing = null;
+        forceHideStartButton = false;
+        try {
+            lobbyChannel?.trigger("client-duel-decline", { inviteId: invite.inviteId });
+        } catch (err) {
+            console.error("invite cancel trigger failed", err);
+        }
+    }
+
+    function declineIncoming() {
+        const invite = pendingIncoming;
+        if (invite == null) {
+            return;
+        }
+        pendingIncoming = null;
+        forceHideStartButton = false;
+        try {
+            lobbyChannel?.trigger("client-duel-decline", { inviteId: invite.inviteId });
+        } catch (err) {
+            console.error("invite decline trigger failed", err);
+        }
+    }
+
+    function acceptIncoming() {
+        const invite = pendingIncoming;
+        if (invite == null) {
+            return;
+        }
+        try {
+            const ok = lobbyChannel?.trigger("client-duel-accept", {
+                inviteId: invite.inviteId,
+                gameId: invite.gameId,
+            });
+            if (ok === false) {
+                console.warn("duel accept trigger not delivered");
+            }
+        } catch (err) {
+            console.error("duel accept trigger failed", err);
+        }
+        joinGame(invite);
+    }
+
+    function handleLobbyInvite(data: any, metadata: any) {
+        try {
+            if (myUserId == null) {
+                return;
+            }
+            const invite = parseInvite(data, metadata, myUserId);
+            if (invite == null) {
+                console.error("ignoring malformed duel invite");
+                return;
+            }
+            if (matchChannel != null || duelStarted) {
+                return;
+            }
+            if (pendingOutgoing != null) {
+                // simultaneous cross-invite: the smaller inviteId game proceeds
+                if (winningInvite(pendingOutgoing, invite) === invite) {
+                    pendingOutgoing = null;
+                    pendingIncoming = invite;
+                    forceHideStartButton = true;
+                    alert_data = {
+                        title: "Duel invite",
+                        msg: `${invite.fromName} invited you — open settings to accept`,
+                        type: "info",
+                        timeout: 4000,
+                    };
+                }
+                return;
+            }
+            pendingIncoming = invite;
+            forceHideStartButton = true;
+            alert_data = {
+                title: "Duel invite",
+                msg: `${invite.fromName} invited you — open settings to accept`,
+                type: "info",
+                timeout: 4000,
+            };
+        } catch (err) {
+            console.error("lobby invite handling failed", err);
+        }
+    }
+
+    function handleLobbyAccept(data: any, metadata: any) {
+        try {
+            if (pendingOutgoing == null) {
+                return;
+            }
+            if (
+                parseInviteReply(
+                    data,
+                    metadata,
+                    pendingOutgoing.inviteId,
+                    pendingOutgoing.toUserId
+                )
+            ) {
+                joinGame(pendingOutgoing);
+            }
+        } catch (err) {
+            console.error("lobby accept handling failed", err);
+        }
+    }
+
+    function handleLobbyDecline(data: any, metadata: any) {
+        try {
+            if (
+                pendingOutgoing != null &&
+                parseInviteReply(
+                    data,
+                    metadata,
+                    pendingOutgoing.inviteId,
+                    pendingOutgoing.toUserId
+                )
+            ) {
+                const name = roster.find((m) => m.userId === pendingOutgoing?.toUserId)?.name;
+                pendingOutgoing = null;
+                forceHideStartButton = false;
+                alert_data = {
+                    title: "Invite declined",
+                    msg: name ?? null,
+                    type: "info",
+                    timeout: 4000,
+                };
+                return;
+            }
+            if (
+                pendingIncoming != null &&
+                parseInviteReply(
+                    data,
+                    metadata,
+                    pendingIncoming.inviteId,
+                    pendingIncoming.fromUserId
+                )
+            ) {
+                pendingIncoming = null;
+                forceHideStartButton = false;
+            }
+        } catch (err) {
+            console.error("lobby decline handling failed", err);
+        }
+    }
+
+    function bindLobbyEvents(channel: PusherTypes.PresenceChannel) {
+        if (lobbyBindsAttached) {
+            return;
+        }
+        lobbyBindsAttached = true;
+        channel.bind("client-duel-invite", (data: any, metadata: any) => {
+            handleLobbyInvite(data, metadata);
+        });
+        channel.bind("client-duel-accept", (data: any, metadata: any) => {
+            handleLobbyAccept(data, metadata);
+        });
+        channel.bind("client-duel-decline", (data: any, metadata: any) => {
+            handleLobbyDecline(data, metadata);
+        });
+    }
+
+    function bindLobbySubscription(channel: PusherTypes.PresenceChannel) {
+        channel.bind("pusher:subscription_error", (status: any) => {
+            console.error("lobby subscription error", status);
+            duelConnection = "error";
+            reconnecting = false;
+            alert_data = {
+                title: "Error",
+                msg: "Could not join the duel lobby. Please try reconnecting.",
+                type: "error",
+                timeout: 0,
+            };
+        });
+        channel.bind("pusher:subscription_succeeded", () => {
+            try {
+                duelConnection = "ready";
+                reconnecting = false;
+                clearGraceTimer();
+                roster = rosterFromSnapshot(presenceMembers(channel));
+                if (alert_data.title === "Reconnecting") {
+                    resetAlert();
+                }
+                bindLobbyEvents(channel);
+            } catch (err) {
+                console.error("lobby subscription handling failed", err);
+            }
+        });
+        channel.bind("pusher:member_added", (member: any) => {
+            try {
+                if (member?.id) {
+                    roster = upsertMember(roster, {
+                        userId: String(member.id),
+                        name:
+                            typeof member.info?.name === "string"
+                                ? member.info.name
+                                : String(member.id),
+                    });
+                }
+            } catch (err) {
+                console.error("lobby member_added handling failed", err);
+            }
+        });
+        channel.bind("pusher:member_removed", (member: any) => {
+            try {
+                if (member?.id) {
+                    roster = removeMember(roster, String(member.id));
+                }
+            } catch (err) {
+                console.error("lobby member_removed handling failed", err);
+            }
+        });
+    }
+
+    function handleConnectionState(previous: string, current: string) {
+        try {
+            if (intentionalDisconnect) {
+                return;
+            }
+            const decision = connectionDecision(previous, current);
+            if (decision === "ok") {
+                reconnecting = false;
+                clearGraceTimer();
+                if (duelConnection === "error") {
+                    duelConnection = "connecting";
+                }
+                if (alert_data.title === "Reconnecting") {
+                    resetAlert();
+                }
+                return;
+            }
+            if (decision === "reconnecting") {
+                reconnecting = true;
+                alert_data = {
+                    title: "Reconnecting",
+                    msg: "Connection dropped — trying to reconnect",
+                    type: "info",
+                    timeout: 0,
+                };
+                armGraceTimer();
+                return;
+            }
+            if (decision === "lost") {
+                reconnecting = false;
+                duelConnection = "error";
+                alert_data = {
+                    title: "Connection lost",
+                    msg: "Press Connect to retry.",
+                    type: "error",
+                    timeout: 0,
+                };
+                armGraceTimer();
+            }
+        } catch (err) {
+            console.error("connection state handling failed", err);
+        }
+    }
+
+    function disconnectDuelTransport() {
+        intentionalDisconnect = true;
+        clearGraceTimer();
+        duelEnded = true;
+        duelStarted = false;
+        try {
+            pusher?.disconnect();
+        } catch (err) {
+            console.error("pusher disconnect failed", err);
+        }
+        pusher = null;
+        lobbyChannel = null;
+        matchChannel = null;
+        lobbyBindsAttached = false;
+        matchBindsAttached = false;
+        roster = [];
+        pendingOutgoing = null;
+        pendingIncoming = null;
+        inviteAmbiguous = [];
+        inviteError = null;
+        opponentUserId = null;
+        opponentName = null;
+        myUserId = null;
+        duelConnection = "disconnected";
+        reconnecting = false;
+        forceHideStartButton = false;
+    }
+
+    function connect() {
+        try {
+            if (duelConnection === "connecting" || duelConnection === "ready") {
+                return;
+            }
+            if (pusher != null) {
+                disconnectDuelTransport();
+            }
+            const username =
+                input_username.trim() === ""
+                    ? Date.now().toString()
+                    : input_username.trim();
+            input_username = username;
+            myName = username;
+            myUserId = newConnectionId();
+            intentionalDisconnect = false;
+            duelEnded = true;
+            duelStarted = false;
+            roster = [];
+            pendingOutgoing = null;
+            pendingIncoming = null;
+            inviteAmbiguous = [];
+            inviteError = null;
+            duelConnection = "connecting";
+            reconnecting = false;
+            alert_data = {
+                title: "Connecting",
+                msg: null,
+                type: "info",
+                timeout: 4000,
+            };
+            pusher = new Pusher(data.APP_KEY, {
+                cluster: data.APP_CLUSTER,
+                channelAuthorization: {
+                    endpoint: "/api/pusher/auth",
+                    params: { username: username, user_id: myUserId },
+                    transport: "ajax",
+                },
+            });
+            pusher.connection.bind("state_change", (states: any) => {
+                handleConnectionState(states.previous, states.current);
+            });
+            lobbyChannel = pusher.subscribe(
+                "presence-duel-lobby"
+            ) as PusherTypes.PresenceChannel;
+            bindLobbySubscription(lobbyChannel);
+        } catch (err) {
+            console.error("connect failed", err);
+            duelConnection = "error";
+            alert_data = {
+                title: "Error",
+                msg: "Could not connect. Please try again.",
+                type: "error",
+                timeout: 0,
+            };
         }
     }
 
@@ -326,97 +824,19 @@
     onMount(async () => {
         console.log("import meta env MODE", import.meta.env.MODE);
 
-        setPusherConnection = () => {
-            const username =
-                input_username === "" ? Date.now().toString() : input_username;
-            console.log("username is", username);
-
-            if (username) {
-                console.log("connecting");
-                alert_data = {
-                    title: "Connecting",
-                    msg: null,
-                    type: "info",
-                    timeout: 4000,
-                };
-                // connect to Pusher:
-                if (pusher === null) {
-                    pusher = new Pusher(data.APP_KEY, {
-                        cluster: data.APP_CLUSTER,
-                        channelAuthorization: {
-                            endpoint: "/api/pusher/auth",
-                            params: { username: username },
-                            transport: "ajax",
-                        },
-                    });
-                    console.log("pusher created");
-                    alert_data = {
-                        title: "Connecting",
-                        msg: "Found server",
-                        type: "info",
-                        timeout: 4000,
-                    };
-                }
-
-                const pusher_private_user_channel_name = `private-user-${username}`;
-                if (
-                    pusher_private_user_channel === null ||
-                    pusher_private_user_channel.name !==
-                        pusher_private_user_channel_name
-                ) {
-                    console.log(
-                        `subscribing to ${pusher_private_user_channel_name}`
-                    );
-                    alert_data = {
-                        title: "Connecting",
-                        msg: "Subscribing",
-                        type: "info",
-                        timeout: 4000,
-                    };
-
-                    pusher_private_user_channel = pusher.subscribe(
-                        `private-user-${username}`
-                    ); // subscribe to user's unique channel
-
-                    // subscription error occurred
-                    pusher_private_user_channel.bind(
-                        "pusher:subscription_error",
-                        onPusherSubscriptionError
-                    );
-
-                    // subscription to their own channel succeeded
-                    pusher_private_user_channel.bind(
-                        "pusher:subscription_succeeded",
-                        async (data: any) => {
-                            console.log("subscription ok: ", data);
-                            alert_data = {
-                                title: "Connecting",
-                                msg: `Subscribed to ${
-                                    pusher_private_user_channel!.name
-                                }`,
-                                type: "info",
-                                timeout: 4000,
-                            };
-
-                            pusher_private_user_channel!.bind(
-                                "client-paired",
-                                (data: any) => {
-                                    const players = validatePairedPlayers(data);
-                                    if (players === null) {
-                                        console.error("ignoring malformed paired event");
-                                        return;
-                                    }
-                                    maybePair(username, "client_paired", {
-                                        players: players,
-                                    });
-                                }
-                            );
-                        }
-                    );
-                }
+        window.addEventListener("pagehide", () => {
+            intentionalDisconnect = true;
+            try {
+                pusher?.disconnect();
+            } catch (err) {
+                console.error("pagehide disconnect failed", err);
             }
-            return username;
-        };
+        });
+        window.addEventListener("pageshow", (event: PageTransitionEvent) => {
+            if (event.persisted) {
+                location.reload();
+            }
+        });
 
         // onMount audioContext
         initAudioContext = () => {
@@ -490,23 +910,32 @@
                 simonSend({ type: Events.Start });
             });
         } else if (simonContext.mode === SimonModes.Duel) {
-            if (!is_connected) {
+            // no optimistic Start and no automatic pairing: a duel begins
+            // only when an invite is accepted and both presence members
+            // are in the match channel (see maybeStartDuel)
+            if (duelConnection === "disconnected" || duelConnection === "error") {
                 connect();
             }
-
-            if (is_connected) {
-                await fetchOpponents(input_username);
-                forceHideStartButton = true;
-            } else {
-                console.warn("not connected");
+            if (duelConnection === "ready") {
+                alert_data = {
+                    title: "Duel",
+                    msg:
+                        matchChannel != null
+                            ? "Match in progress."
+                            : "Invite an opponent from settings.",
+                    type: "info",
+                    timeout: 4000,
+                };
+                hidden1 = false;
+            } else if (duelConnection === "connecting") {
+                alert_data = {
+                    title: "Connecting",
+                    msg: "Joining the duel lobby…",
+                    type: "info",
+                    timeout: 4000,
+                };
             }
         }
-    }
-
-    let is_connected = $state(false);
-    function connect() {
-        input_username = setPusherConnection()!;
-        is_connected = true;
     }
 
     async function repeat() {
@@ -582,7 +1011,7 @@
         switch (mode) {
             case SimonModes.Solo:
                 forceHideStartButton = false;
-                closeConnection();
+                disconnectDuelTransport();
                 simonSend({ type: Events.SetMode, mode: SimonModes.Solo });
                 simonSend({ type: Events.SetSequence, sequence: [] });
                 break;
@@ -630,51 +1059,6 @@
         return sequence;
     }
 
-    async function fetchChannels() {
-        let channels: string[] = await fetch("/api/pusher/channels", {
-            method: "GET",
-        })
-            .then((response) => {
-                if (!response.ok) {
-                    throw new Error("Network response was not OK");
-                }
-                return response.json();
-            })
-            .then((data) => {
-                console.log({ fetch: { sent: {}, got: data } });
-                return data.channels;
-            });
-        return channels;
-    }
-
-    async function fetchOpponents(username: string, wanted: string[] = []) {
-        let available = await fetchChannels();
-        available = available.map((x) =>
-            x.startsWith("private-user-")
-                ? x.substring("private-user-".length)
-                : x
-        );
-        available = available.filter((name) => name !== username);
-        if (available.length === 0) {
-            console.warn("No available opponents");
-            alert_data = {
-                title: "Warning",
-                msg: "No available opponents",
-                type: "warning",
-                timeout: 4000,
-            };
-        } else {
-            let opponents: string[];
-            if (wanted.length === 0) {
-                opponents = [available[0]];
-            } else {
-                opponents = wanted.filter((name) => available.includes(name));
-            }
-            const players = [username, ...opponents];
-            maybePair(username, "fetchOpponents", { players: players });
-        }
-    }
-
     // SVG sector board geometry, derived in a 200x200 viewBox centred
     // at (100, 100): each pad fills its quadrant between inner
     // radius 50 and outer radius 98, bounded not by radial lines but
@@ -708,8 +1092,39 @@
 
     async function handlePad(color: string) {
         if (disabled) return;
+        // lock synchronously before the await: a fast second click must
+        // not pass the guard during lightPad and double-inject a click
+        disabled = true;
         await lightPad(color);
+        // relay local clicks only, from the input path; remote clicks
+        // arrive on the match channel and must never echo back out
+        const before = simonService.getSnapshot();
+        if (
+            before.context.mode === SimonModes.Duel &&
+            matchChannel != null &&
+            (before.value === States.WaitingForUser ||
+                before.value === States.WaitingForExtension)
+        ) {
+            try {
+                const ok = matchChannel.trigger("client-ioclicked", { opt: color });
+                if (ok === false) {
+                    console.warn("duel click trigger not delivered");
+                }
+            } catch (err) {
+                console.error("duel click trigger failed", err);
+            }
+        }
         simonSend({ type: Events.Click, opt: color });
+        const after = simonService.getSnapshot();
+        if (
+            after.value === States.WaitingForExtension ||
+            (after.value === States.WaitingForUser &&
+                after.context.currentSequence.length > 0)
+        ) {
+            // the next local click is expected right away (extension click,
+            // or continuing a repeat); playback-owned states keep the lock
+            disabled = false;
+        }
     }
 
     function handlePadKeydown(event: KeyboardEvent, color: string) {
@@ -922,23 +1337,102 @@
                     type="text"
                     bind:value={input_username}
                     placeholder="username:"
-                    disabled={!is_game_off || is_connected}
+                    disabled={!is_game_off ||
+                        duelConnection === "connecting" ||
+                        duelConnection === "ready"}
                 />
                 <SettingsButton
                     on:click={() => {
                         connect();
                     }}
-                    disabled={!is_game_off || is_connected}
+                    disabled={!is_game_off ||
+                        duelConnection === "connecting" ||
+                        duelConnection === "ready"}
                 >
-                    {is_connected
-                        ? `Connected as ${input_username}`
-                        : "Connect"}
+                    {duelConnection === "ready"
+                        ? `Connected as ${myName}`
+                        : duelConnection === "connecting"
+                          ? "Connecting…"
+                          : duelConnection === "error"
+                            ? "Reconnect"
+                            : "Connect"}
                 </SettingsButton>
             </div>
+            {#if reconnecting}
+                <p>Reconnecting…</p>
+            {/if}
+            {#if duelConnection === "ready"}
+                <div>
+                    <p>Online:</p>
+                    {#each roster.filter((m) => m.userId !== myUserId) as member (member.userId)}
+                        <p>{member.name}</p>
+                    {:else}
+                        <p>No opponents online</p>
+                    {/each}
+                    <input
+                        type="text"
+                        bind:value={inviteTargetName}
+                        placeholder="opponent name:"
+                        disabled={!is_game_off || pendingOutgoing != null}
+                    />
+                    <SettingsButton
+                        on:click={() => {
+                            inviteByName();
+                        }}
+                        disabled={!is_game_off || pendingOutgoing != null}
+                    >
+                        Invite
+                    </SettingsButton>
+                    {#if inviteError != null}
+                        <p data-testid="duel-invite-error">{inviteError}</p>
+                    {/if}
+                    {#if inviteAmbiguous.length > 0}
+                        <p>Multiple players with that name — choose one:</p>
+                        {#each inviteAmbiguous as member (member.userId)}
+                            <SettingsButton
+                                on:click={() => {
+                                    sendInvite(member);
+                                }}
+                            >
+                                {member.name}
+                            </SettingsButton>
+                        {/each}
+                    {/if}
+                </div>
+            {/if}
+            {#if pendingOutgoing != null}
+                <p>Waiting for {roster.find((m) => m.userId === pendingOutgoing?.toUserId)?.name ?? "opponent"} to accept…</p>
+                <SettingsButton
+                    on:click={() => {
+                        cancelOutgoing();
+                    }}
+                >
+                    Cancel invite
+                </SettingsButton>
+            {/if}
+            {#if pendingIncoming != null}
+                <p>{pendingIncoming.fromName} invited you to a duel</p>
+                <SettingsButton
+                    on:click={() => {
+                        acceptIncoming();
+                    }}
+                >
+                    Accept invite
+                </SettingsButton>
+                <SettingsButton
+                    on:click={() => {
+                        declineIncoming();
+                    }}
+                >
+                    Decline invite
+                </SettingsButton>
+            {/if}
             <br />
             <pre>
     input_username: {input_username}
-    players: {paired_players}
+    connection: {duelConnection}
+    roster: {roster.map((m) => m.name).join(", ")}
+    opponent: {opponentName}
 
     simonState: {simonState}
     mode: {simonContext.mode}</pre>
