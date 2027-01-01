@@ -1,0 +1,158 @@
+// Pure duel transport decisions: no Svelte or Pusher imports, so every
+// rule here is unit-tested directly instead of through two browsers.
+import { isRecord, validateClientClick } from './clientEvents';
+
+export interface LobbyMember {
+	userId: string;
+	name: string;
+}
+
+export interface Invite {
+	inviteId: string;
+	gameId: string;
+	fromUserId: string;
+	toUserId: string;
+	fromName: string;
+}
+
+export type NameResolution =
+	| { kind: 'one'; member: LobbyMember }
+	| { kind: 'ambiguous'; matches: LobbyMember[] }
+	| { kind: 'none' };
+
+export type DuelEndReason = 'opponent-left' | 'connection-lost' | 'opponent-ended' | 'self-ended';
+
+export type ConnectionDecision = 'ok' | 'reconnecting' | 'lost' | 'ignore';
+
+export function compareUserIds(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Roles come from the authenticated presence ids, never from a payload. */
+export function pairRoles(
+	myUserId: string,
+	opponentUserId: string
+): { myTurn: boolean; opponentUserId: string } {
+	return { myTurn: compareUserIds(myUserId, opponentUserId) < 0, opponentUserId };
+}
+
+export function winningInvite(a: Invite, b: Invite): Invite {
+	return compareUserIds(a.inviteId, b.inviteId) <= 0 ? a : b;
+}
+
+export function resolveDisplayName(
+	roster: LobbyMember[],
+	name: string,
+	myUserId: string
+): NameResolution {
+	const matches = roster
+		.filter((m) => m.userId !== myUserId && m.name === name)
+		.sort((x, y) => compareUserIds(x.userId, y.userId));
+	if (matches.length === 0) {
+		return { kind: 'none' };
+	}
+	if (matches.length === 1) {
+		return { kind: 'one', member: matches[0] };
+	}
+	return { kind: 'ambiguous', matches };
+}
+
+function nonEmptyString(value: unknown): string | null {
+	return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/**
+ * Parse a lobby invite. Presence metadata proves the sender, so a forged
+ * `fromUserId` in the payload cannot impersonate another lobby member.
+ */
+export function parseInvite(data: unknown, metadata: unknown, myUserId: string): Invite | null {
+	if (!isRecord(data) || !isRecord(metadata)) {
+		return null;
+	}
+	const inviteId = nonEmptyString(data.inviteId);
+	const gameId = nonEmptyString(data.gameId);
+	const fromUserId = nonEmptyString(data.fromUserId);
+	const toUserId = nonEmptyString(data.toUserId);
+	const fromName = nonEmptyString(data.fromName);
+	if (!inviteId || !gameId || !fromUserId || !toUserId || !fromName) {
+		return null;
+	}
+	if (metadata.user_id !== fromUserId || toUserId !== myUserId || fromUserId === myUserId) {
+		return null;
+	}
+	return { inviteId, gameId, fromUserId, toUserId, fromName };
+}
+
+/** Parse an invite accept/decline reply for one specific pending invite. */
+export function parseInviteReply(
+	data: unknown,
+	metadata: unknown,
+	expectedInviteId: string,
+	expectedSenderUserId: string
+): boolean {
+	return (
+		isRecord(data) &&
+		data.inviteId === expectedInviteId &&
+		isRecord(metadata) &&
+		metadata.user_id === expectedSenderUserId
+	);
+}
+
+export function parseRemoteClick(
+	data: unknown,
+	opts: readonly string[],
+	metadata?: unknown,
+	opponentUserId?: string
+): string | null {
+	return validateClientClick(data, opts, metadata, opponentUserId);
+}
+
+export function upsertMember(roster: LobbyMember[], member: LobbyMember): LobbyMember[] {
+	return [...roster.filter((m) => m.userId !== member.userId), member];
+}
+
+export function removeMember(roster: LobbyMember[], userId: string): LobbyMember[] {
+	return roster.filter((m) => m.userId !== userId);
+}
+
+/** A fresh presence snapshot wins over incremental adds/removes. */
+export function rosterFromSnapshot(members: LobbyMember[]): LobbyMember[] {
+	const byId = new Map<string, LobbyMember>();
+	for (const m of members) {
+		if (m.userId.length > 0) {
+			byId.set(m.userId, m);
+		}
+	}
+	return [...byId.values()];
+}
+
+/**
+ * What ending a duel should do from a given machine state. Terminal
+ * Win/Fail states already told the opponent and raised their alert, so
+ * a late disconnect must not abort them or overwrite the result.
+ */
+export function duelEndDecision(
+	stateValue: string,
+	reason: DuelEndReason
+): { abort: boolean; showAlert: boolean } {
+	if (stateValue === 'Win' || stateValue === 'Fail') {
+		return { abort: false, showAlert: false };
+	}
+	return {
+		abort: true,
+		showAlert: reason === 'opponent-left' || reason === 'connection-lost',
+	};
+}
+
+export function connectionDecision(previous: string, current: string): ConnectionDecision {
+	if (current === 'connected') {
+		return 'ok';
+	}
+	if (current === 'connecting' && previous === 'connected') {
+		return 'reconnecting';
+	}
+	if (current === 'unavailable' || current === 'failed' || current === 'disconnected') {
+		return 'lost';
+	}
+	return 'ignore';
+}
