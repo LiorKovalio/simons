@@ -41,19 +41,3 @@ You can preview the production build with `npm run preview`.
 ## Simons
 * Play all-time favorite game Simon
 * Duel play, where the added item is chosen by an opponent
-
-### TODO
-* Network tasks
-    * handle disconnect (midgame)
-    * allow pairing to a name
-* fix iphone UI (circles are squares)
-
-### Dreams
-* harder (after some condition):
-    * add pads
-    * use larger extensions (add 2 clicks each time)
-* more players (more than 2, maybe it's fun)
-* pc player
-* export sequence (say it's a nice tune)
-* consider tempo
-* consider a time limit for a click
