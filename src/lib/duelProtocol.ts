@@ -20,7 +20,12 @@ export type NameResolution =
 	| { kind: 'ambiguous'; matches: LobbyMember[] }
 	| { kind: 'none' };
 
-export type DuelEndReason = 'opponent-left' | 'connection-lost' | 'opponent-ended' | 'self-ended';
+export type DuelEndReason =
+	| 'opponent-left'
+	| 'connection-lost'
+	| 'opponent-ended'
+	| 'self-ended'
+	| 'pairing-timeout';
 
 export type ConnectionDecision = 'ok' | 'reconnecting' | 'lost' | 'ignore';
 
@@ -140,7 +145,10 @@ export function duelEndDecision(
 	}
 	return {
 		abort: true,
-		showAlert: reason === 'opponent-left' || reason === 'connection-lost',
+		showAlert:
+			reason === 'opponent-left' ||
+			reason === 'connection-lost' ||
+			reason === 'pairing-timeout',
 	};
 }
 
@@ -201,8 +209,39 @@ export function hasUnexpectedMember(
 
 /**
  * Display names come from the authenticated presence roster, never from
- * the invite payload, which any lobby member can forge.
+ * the invite payload, which any lobby member can forge. Without a
+ * roster entry, fall back to a neutral suffix of the sender id.
  */
 export function inviteDisplayName(roster: LobbyMember[], invite: Invite): string {
-	return roster.find((m) => m.userId === invite.fromUserId)?.name ?? invite.fromName;
+	return (
+		roster.find((m) => m.userId === invite.fromUserId)?.name ??
+		`player·${invite.fromUserId.slice(-4)}`
+	);
+}
+
+export type ResubscribeAbsenceDecision = 'end' | 'rearm' | 'clear' | 'ok';
+
+/**
+ * What a resubscription snapshot where the opponent may be missing
+ * should do. Absence alone only re-arms the grace timer, because both
+ * sides may simply be reconnecting at different speeds; the duel ends
+ * only if the opponent is still absent when the grace expires. A
+ * present opponent clears any pending grace decision.
+ */
+export function resubscribeAbsenceDecision(args: {
+	expectedOpponentId: string | null;
+	opponentSeen: boolean;
+	members: LobbyMember[];
+	graceExpired: boolean;
+}): ResubscribeAbsenceDecision {
+	const present =
+		args.expectedOpponentId != null &&
+		args.members.some((m) => m.userId === args.expectedOpponentId);
+	if (present) {
+		return 'clear';
+	}
+	if (!shouldEndOnResubscribe(args)) {
+		return 'ok';
+	}
+	return args.graceExpired ? 'end' : 'rearm';
 }

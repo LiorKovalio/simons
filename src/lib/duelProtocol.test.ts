@@ -6,6 +6,7 @@ import {
 	hasUnexpectedMember,
 	inviteDisplayName,
 	opponentFromInvite,
+	resubscribeAbsenceDecision,
 	parseInvite,
 	parseInviteReply,
 	parseRemoteClick,
@@ -135,6 +136,7 @@ describe('duelEndDecision', () => {
 			showAlert: false,
 		});
 		expect(duelEndDecision('Off', 'opponent-left')).toEqual({ abort: true, showAlert: true });
+		expect(duelEndDecision('Off', 'pairing-timeout')).toEqual({ abort: true, showAlert: true });
 	});
 
 	it('never aborts or re-alerts a terminal Win/Fail (endgame wins over disconnect)', () => {
@@ -204,6 +206,36 @@ describe('inviteDisplayName', () => {
 	it('prefers the authenticated roster name over the payload name', () => {
 		const spoofed = invite({ fromName: 'mallory' });
 		expect(inviteDisplayName(roster, spoofed)).toBe('bob');
-		expect(inviteDisplayName([me], spoofed)).toBe('mallory');
+		// without a roster entry the forgeable payload name is never used
+		expect(inviteDisplayName([me], spoofed)).toBe('player·ob-1');
+	});
+});
+
+describe('resubscribeAbsenceDecision', () => {
+	const base = { expectedOpponentId: 'bob-1', opponentSeen: true };
+	it('re-arms grace on absence, ends at expiry, clears when present again', () => {
+		expect(resubscribeAbsenceDecision({ ...base, members: [me], graceExpired: false })).toBe(
+			'rearm'
+		);
+		expect(resubscribeAbsenceDecision({ ...base, members: [me], graceExpired: true })).toBe(
+			'end'
+		);
+		expect(
+			resubscribeAbsenceDecision({ ...base, members: [me, bob], graceExpired: false })
+		).toBe('clear');
+		expect(resubscribeAbsenceDecision({ ...base, members: [me, bob], graceExpired: true })).toBe(
+			'clear'
+		);
+	});
+
+	it('leaves a first joiner alone outside the grace machinery', () => {
+		expect(
+			resubscribeAbsenceDecision({
+				expectedOpponentId: 'bob-1',
+				opponentSeen: false,
+				members: [me],
+				graceExpired: true,
+			})
+		).toBe('ok');
 	});
 });

@@ -27,8 +27,8 @@
         parseRemoteClick,
         removeMember,
         resolveDisplayName,
+        resubscribeAbsenceDecision,
         rosterFromSnapshot,
-        shouldEndOnResubscribe,
         upsertMember,
         winningInvite,
         type DuelEndReason,
@@ -64,12 +64,15 @@
                         state.context.sequence.length > 0 &&
                         state.context.currentSequence.length === 0
                     ) {
+                        // capture before the cue sleeps, so a teardown
+                        // during the cue still cancels this playback
+                        const generation = playbackGeneration;
                         await withUserInputDisabled(async () => {
                             allActive = true;
                             await sleep(show_press_gap);
                             allActive = false;
                             await sleep(show_press_gap);
-                            await playSequence(state.context.sequence);
+                            await playSequence(state.context.sequence, generation);
                         });
                     }
                     break;
@@ -178,6 +181,8 @@
     let intentionalDisconnect = false;
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
     const GRACE_MS = 25_000;
+    let pendingMatchTimer: ReturnType<typeof setTimeout> | null = null;
+    const PAIRING_TIMEOUT_MS = 15_000;
 
     function newConnectionId(): string {
         return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -199,10 +204,42 @@
         clearGraceTimer();
         graceTimer = setTimeout(() => {
             graceTimer = null;
-            if (!duelEnded && matchChannel != null) {
+            if (duelEnded || matchChannel == null) {
+                return;
+            }
+            // a resubscribe-absence re-arm ends as opponent-left only if
+            // the opponent is still missing at expiry; presence clears it
+            const decision = resubscribeAbsenceDecision({
+                expectedOpponentId: expectedOpponentUserId,
+                opponentSeen: duelStarted || opponentSeenInMatch,
+                members: presenceMembers(matchChannel),
+                graceExpired: true,
+            });
+            if (decision === "end") {
+                endDuel("opponent-left");
+            } else if (decision === "clear") {
+                reconcileInputLock();
+            } else {
                 endDuel("connection-lost");
             }
         }, GRACE_MS);
+    }
+
+    function clearPendingMatchTimer() {
+        if (pendingMatchTimer != null) {
+            clearTimeout(pendingMatchTimer);
+            pendingMatchTimer = null;
+        }
+    }
+
+    function armPendingMatchTimer() {
+        clearPendingMatchTimer();
+        pendingMatchTimer = setTimeout(() => {
+            pendingMatchTimer = null;
+            if (!duelEnded && !duelStarted && matchChannel != null) {
+                endDuel("pairing-timeout");
+            }
+        }, PAIRING_TIMEOUT_MS);
     }
 
     function endDuel(reason: DuelEndReason) {
@@ -213,6 +250,7 @@
             duelEnded = true;
             playbackGeneration++;
             clearGraceTimer();
+            clearPendingMatchTimer();
             const snap = simonService.getSnapshot();
             const decision = duelEndDecision(String(snap.value), reason);
             if (reason === "self-ended" && matchChannel != null) {
@@ -232,11 +270,18 @@
             }
             if (decision.showAlert) {
                 alert_data = {
-                    title: reason === "opponent-left" ? "Opponent left" : "Connection lost",
+                    title:
+                        reason === "opponent-left"
+                            ? "Opponent left"
+                            : reason === "pairing-timeout"
+                              ? "Opponent didn't join"
+                              : "Connection lost",
                     msg:
                         reason === "opponent-left"
                             ? "Your opponent disconnected."
-                            : "The connection dropped and the duel ended.",
+                            : reason === "pairing-timeout"
+                              ? "The duel ended before your opponent joined."
+                              : "The connection dropped and the duel ended.",
                     type: "error",
                     timeout: 0,
                 };
@@ -335,6 +380,7 @@
             }
             const roles = pairRoles(myUserId, expectedOpponentUserId);
             duelStarted = true;
+            clearPendingMatchTimer();
             pendingOutgoing = null;
             pendingIncoming = null;
             inviteAmbiguous = [];
@@ -369,16 +415,20 @@
                 const members = presenceMembers(channel);
                 // no member_removed is replayed after an outage, so an
                 // opponent who left while we were offline shows up only
-                // as an absence in this fresh snapshot
-                if (
-                    shouldEndOnResubscribe({
-                        expectedOpponentId: expectedOpponentUserId,
-                        opponentSeen: duelStarted || opponentSeenInMatch,
-                        members: members,
-                    })
-                ) {
-                    endDuel("opponent-left");
+                // as an absence in this fresh snapshot; absence alone
+                // only re-arms grace (both sides may be mid-reconnect)
+                const absence = resubscribeAbsenceDecision({
+                    expectedOpponentId: expectedOpponentUserId,
+                    opponentSeen: duelStarted || opponentSeenInMatch,
+                    members: members,
+                    graceExpired: false,
+                });
+                if (absence === "rearm") {
+                    armGraceTimer();
                     return;
+                }
+                if (absence === "clear") {
+                    clearGraceTimer();
                 }
                 if (
                     myUserId != null &&
@@ -389,6 +439,7 @@
                 }
                 refreshOpponentFromMatch();
                 maybeStartDuel();
+                reconcileInputLock();
             } catch (err) {
                 console.error("match subscription handling failed", err);
             }
@@ -400,6 +451,7 @@
                     opponentName =
                         typeof member.info?.name === "string" ? member.info.name : null;
                     opponentSeenInMatch = true;
+                    clearGraceTimer();
                 } else if (member?.id && String(member.id) !== myUserId) {
                     endDuelForUnexpectedMember();
                     return;
@@ -479,6 +531,7 @@
                 channelName
             ) as PusherTypes.PresenceChannel;
             bindMatchChannel(matchChannel);
+            armPendingMatchTimer();
             forceHideStartButton = true;
         } catch (err) {
             console.error("joinGame failed", err);
@@ -787,6 +840,7 @@
                     resetAlert();
                 }
                 bindLobbyEvents(channel);
+                reconcileInputLock();
             } catch (err) {
                 console.error("lobby subscription handling failed", err);
             }
@@ -839,16 +893,7 @@
                 ) {
                     resetAlert();
                 }
-                if (matchChannel != null && !terminal) {
-                    const snap = simonService.getSnapshot();
-                    if (
-                        snap.value === States.WaitingForExtension ||
-                        (snap.value === States.WaitingForUser &&
-                            snap.context.currentSequence.length > 0)
-                    ) {
-                        disabled = false;
-                    }
-                }
+                reconcileInputLock();
                 return;
             }
             if (decision === "reconnecting") {
@@ -892,6 +937,9 @@
         intentionalDisconnect = true;
         playbackGeneration++;
         clearGraceTimer();
+        clearPendingMatchTimer();
+        expectedOpponentUserId = null;
+        opponentSeenInMatch = false;
         duelEnded = true;
         duelStarted = false;
         try {
@@ -1024,8 +1072,10 @@
         onMountDone = true;
     });
 
-    async function playSequence(sequence: string[]) {
-        const generation = playbackGeneration;
+    async function playSequence(
+        sequence: string[],
+        generation: number = playbackGeneration
+    ) {
         for (const color of sequence) {
             // an Abort/teardown bumps the generation: stop flashing the
             // old sequence instead of playing over the reset board
@@ -1037,6 +1087,36 @@
     }
 
     let userInputDisabledCount = 0;
+
+    // The one place that hands input back: only a state expecting a
+    // local click, with no playback wrapper holding the lock, and —
+    // in duel mode — a ready, subscribed, non-reconnecting connection.
+    // Every recovery path (socket ok, playback end, resubscription)
+    // funnels through here so none of them can strand or prematurely
+    // unlock the pads on its own. Solo has no connection to wait for.
+    function reconcileInputLock() {
+        try {
+            const snap = simonService.getSnapshot();
+            const expectsInput =
+                snap.value === States.WaitingForExtension ||
+                (snap.value === States.WaitingForUser && userInputDisabledCount === 0);
+            if (!expectsInput) {
+                return;
+            }
+            if (snap.context.mode === SimonModes.Duel) {
+                const matchReady =
+                    matchChannel == null ||
+                    (matchChannel as PusherTypes.PresenceChannel).subscribed;
+                if (duelConnection !== "ready" || reconnecting || !matchReady) {
+                    return;
+                }
+            }
+            disabled = false;
+        } catch (err) {
+            console.error("reconcileInputLock failed", err);
+        }
+    }
+
     async function withUserInputDisabled(func: () => void) {
         disabled = true;
         userInputDisabledCount++;
@@ -1049,15 +1129,7 @@
             return await func();
         } finally {
             if (--userInputDisabledCount === 0) {
-                // a teardown may have aborted mid-playback: only hand
-                // input back to a state that is actually waiting for it
-                const value = simonService.getSnapshot().value;
-                if (
-                    value === States.WaitingForUser ||
-                    value === States.WaitingForExtension
-                ) {
-                    disabled = false;
-                }
+                reconcileInputLock();
             }
         }
     }
@@ -1108,9 +1180,10 @@
     }
 
     async function repeat() {
+        const generation = playbackGeneration;
         withUserInputDisabled(async () => {
             await sleep(show_press_gap);
-            await playSequence(simonContext.sequence);
+            await playSequence(simonContext.sequence, generation);
         });
     }
 
