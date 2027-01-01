@@ -23,7 +23,7 @@ Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/lib/clien
 ## Key Files
 - `src/routes/+page.svelte` — main game UI, Pusher connection, state subscriptions
 - `src/lib/simonLogic.ts` — xstate machine (Solo + Duel modes, predefined sequences)
-- `src/routes/api/pusher/auth/+server.ts` — Pusher presence channel auth (allowlisted `presence-duel-lobby` and `presence-game-*`, plus legacy `private-user-*`; presence returns `channel_data`)
+- `src/routes/api/pusher/auth/+server.ts` — Pusher presence channel auth (allowlisted `presence-duel-lobby` and `presence-game-*`; presence returns `channel_data`)
 - `src/lib/duelProtocol.ts` — pure duel transport decisions (roles, invite tie-break, name resolution, roster, end/connection decisions)
 - `src/routes/api/daily/+server.ts` — daily challenge sequences
 
