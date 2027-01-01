@@ -19,8 +19,8 @@ export async function POST({ request }) {
 	const username = params.get('username');
 	// Presence dedupes members by user_id, so presence callers should send
 	// a per-connection user_id; without one the claimed username stands in.
-	// Claiming is still unauthenticated: the allowlist and the private-user
-	// binding below stop arbitrary-channel signing, not impersonation.
+	// Claiming is still unauthenticated: the allowlist stops
+	// arbitrary-channel signing, not impersonation.
 	const clientId = params.get('user_id') ?? username;
 
 	if (!socketId || !SOCKET_ID.test(socketId)) {
@@ -36,24 +36,19 @@ export async function POST({ request }) {
 		return badRequest('invalid channel_name');
 	}
 
-	const isPrivateUser = channel.startsWith('private-user-');
-	const isPresence = channel.startsWith('presence-');
 	const allowed =
 		channel === 'presence-duel-lobby' ||
 		(channel.startsWith('presence-game-') &&
-			GAME_SUFFIX.test(channel.slice('presence-game-'.length))) ||
-		(isPrivateUser && channel.slice('private-user-'.length) === username);
+			GAME_SUFFIX.test(channel.slice('presence-game-'.length)));
 	if (!allowed) {
 		return badRequest('channel not allowed');
 	}
 
 	try {
-		const auth = isPresence
-			? pusher.authorizeChannel(socketId, channel, {
-					user_id: clientId,
-					user_info: { name: username },
-				})
-			: pusher.authorizeChannel(socketId, channel);
+		const auth = pusher.authorizeChannel(socketId, channel, {
+			user_id: clientId,
+			user_info: { name: username },
+		});
 		return Response.json(auth, { status: 200 });
 	} catch (err) {
 		if (dev) {
