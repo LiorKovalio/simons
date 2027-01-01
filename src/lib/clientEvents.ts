@@ -31,17 +31,3 @@ export function validateClientClick(
 	}
 	return typeof data.opt === 'string' && opts.includes(data.opt) ? data.opt : null;
 }
-
-export function validatePairedPlayers(
-	data: unknown,
-	metadata?: unknown,
-	opponentUserId?: string
-): string[] | null {
-	if (!isRecord(data) || !senderMatches(metadata, opponentUserId)) {
-		return null;
-	}
-	return Array.isArray(data.players) &&
-		data.players.every((p) => typeof p === 'string' && p.length > 0)
-		? data.players
-		: null;
-}

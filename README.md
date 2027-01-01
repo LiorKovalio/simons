@@ -39,5 +39,15 @@ You can preview the production build with `npm run preview`.
 
 
 ## Simons
-* Play all-time favorite game Simon
-* Duel play, where the added item is chosen by an opponent
+Play the all-time favorite memory game: watch the pads flash a sequence, then repeat it back. Each round adds one more pad to the sequence.
+
+### How to play
+* **Regular** — solo play with a randomly growing sequence. Use the step setting to grow by more than one pad per round.
+* **Daily 5 / Daily 10** — solo play with a fixed daily sequence; finish it to win.
+* **Duel** — connect with a player name, then invite an opponent who is online by entering their name. You and your opponent take turns: one player extends the sequence by a pad, the other repeats it and extends it back. Mistake on your repeat and you lose; if your opponent never continues, their disconnect ends the game.
+
+### Developing
+See the sections above: `npm run dev` to develop, `npm run build` and `npm run preview` for the production build, `npm run test` and `npm run test:browser` for the test suites.
+
+### Dreams and ideas
+* More ways to play with friends, beyond two-player duels

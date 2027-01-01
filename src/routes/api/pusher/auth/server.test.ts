@@ -3,12 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
 	authorizeChannel: vi.fn(),
 	get: vi.fn(),
-	channels: vi.fn(),
 }));
 
 vi.mock('../pusher', () => ({
 	pusher: { authorizeChannel: mocks.authorizeChannel, get: mocks.get },
-	channels: mocks.channels,
 }));
 
 import { POST } from './+server';
@@ -32,25 +30,6 @@ describe('POST /api/pusher/auth', () => {
 					? { auth: 'test-key:sig', channel_data: JSON.stringify(data) }
 					: { auth: 'test-key:sig' }
 		);
-		mocks.channels.mockResolvedValue({});
-	});
-
-	it('authorizes the owner on their private-user channel', async () => {
-		const response = await callAuth({
-			...SOCKET,
-			channel_name: 'private-user-alice',
-			username: 'alice',
-		});
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ auth: 'test-key:sig' });
-		expect(mocks.authorizeChannel).toHaveBeenCalledWith(
-			'123.456',
-			'private-user-alice'
-		);
-		// no occupancy lookup on the auth path
-		expect(mocks.channels).not.toHaveBeenCalled();
-		expect(mocks.get).not.toHaveBeenCalled();
 	});
 
 	it('returns channel_data for presence channels', async () => {
@@ -72,6 +51,8 @@ describe('POST /api/pusher/auth', () => {
 			user_id: 'conn-1',
 			user_info: { name: 'alice' },
 		});
+		// no occupancy lookup on the auth path
+		expect(mocks.get).not.toHaveBeenCalled();
 	});
 
 	it('authorizes presence-game channels and defaults user_id to the username', async () => {
@@ -94,18 +75,18 @@ describe('POST /api/pusher/auth', () => {
 		// guard cannot mask a deleted validation
 		const bad: Array<[Record<string, string>, string]> = [
 			// bad socket_id
-			[{ socket_id: 'nope', channel_name: 'private-user-alice', username: 'alice' }, 'invalid socket_id'],
-			[{ channel_name: 'private-user-alice', username: 'alice' }, 'invalid socket_id'],
+			[{ socket_id: 'nope', channel_name: 'presence-duel-lobby', username: 'alice' }, 'invalid socket_id'],
+			[{ channel_name: 'presence-duel-lobby', username: 'alice' }, 'invalid socket_id'],
 			// bad channel charset / length
-			[{ ...SOCKET, channel_name: 'private-user-alice!', username: 'alice' }, 'invalid channel_name'],
+			[{ ...SOCKET, channel_name: 'presence-game-alice!', username: 'alice' }, 'invalid channel_name'],
 			[{ ...SOCKET, channel_name: `presence-game-${'a'.repeat(200)}`, username: 'alice' }, 'invalid channel_name'],
 			[{ ...SOCKET, channel_name: 'presence-game-', username: 'alice' }, 'channel not allowed'],
 			// prefix not on the allowlist
 			[{ ...SOCKET, channel_name: 'public-chat', username: 'alice' }, 'channel not allowed'],
 			[{ ...SOCKET, channel_name: 'private-other-alice', username: 'alice' }, 'channel not allowed'],
 			[{ ...SOCKET, channel_name: 'presence-other', username: 'alice' }, 'channel not allowed'],
-			// private-user suffix must equal the username
-			[{ ...SOCKET, channel_name: 'private-user-bob', username: 'alice' }, 'channel not allowed'],
+			// private channels are no longer signed at all
+			[{ ...SOCKET, channel_name: 'private-user-alice', username: 'alice' }, 'channel not allowed'],
 			// bad username charset / missing
 			[{ ...SOCKET, channel_name: 'presence-duel-lobby', username: 'alice bob' }, 'invalid username'],
 			[{ ...SOCKET, channel_name: 'presence-duel-lobby' }, 'invalid username'],
@@ -127,7 +108,6 @@ describe('POST /api/pusher/auth', () => {
 			expect((await response.json()).error).toBe(error);
 		}
 		expect(mocks.authorizeChannel).not.toHaveBeenCalled();
-		expect(mocks.channels).not.toHaveBeenCalled();
 		expect(mocks.get).not.toHaveBeenCalled();
 	});
 
@@ -138,7 +118,7 @@ describe('POST /api/pusher/auth', () => {
 
 		const response = await callAuth({
 			...SOCKET,
-			channel_name: 'private-user-alice',
+			channel_name: 'presence-duel-lobby',
 			username: 'alice',
 		});
 

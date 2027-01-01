@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-	validateClientClick,
-	validateClientEvent,
-	validatePairedPlayers,
-} from './clientEvents';
+import { validateClientClick, validateClientEvent } from './clientEvents';
 
 const OPTS = ['red', 'green', 'yellow', 'blue'];
 
@@ -28,14 +24,11 @@ describe('client event boundary', () => {
 		expect(validateClientClick(data, OPTS, {})).toBe('red');
 	});
 
-	it('validates the generic event shape and paired players', () => {
+	it('validates the generic event shape', () => {
 		expect(validateClientEvent({ state: 'Win' })).toBe(true);
 		expect(validateClientEvent(null)).toBe(false);
 		expect(validateClientEvent('Win')).toBe(false);
-
-		expect(validatePairedPlayers({ players: ['alice', 'bob'] })).toEqual(['alice', 'bob']);
-		expect(validatePairedPlayers({ players: 'alice' })).toBeNull();
-		expect(validatePairedPlayers({ players: ['alice', 1] })).toBeNull();
-		expect(validatePairedPlayers(null)).toBeNull();
+		expect(validateClientEvent({ state: 'Win' }, { user_id: 'opp-1' }, 'opp-1')).toBe(true);
+		expect(validateClientEvent({ state: 'Win' }, { user_id: 'other' }, 'opp-1')).toBe(false);
 	});
 });
