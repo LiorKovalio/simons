@@ -40,4 +40,8 @@ You can preview the production build with `npm run preview`.
 
 ## Simons
 * Play all-time favorite game Simon
-* Duel play, where the added item is chosen by an opponent
+* Duel play over Pusher presence channels: a lobby roster, invite by player name, and one presence match channel per game where the added item is chosen by an opponent
+
+### TODO
+* Confirm client events are enabled for the Pusher app in the dashboard (per-app toggle)
+* Invite/game confidentiality: lobby client events are visible to all lobby members; an HMAC game token is the upgrade if private invites are ever required
