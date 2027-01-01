@@ -206,3 +206,103 @@ describe('duel mode', () => {
 		expect(actor.getSnapshot().value).toBe(States.Fail);
 	});
 });
+
+describe('Abort', () => {
+	it('aborts from WaitingForUser (solo and duel) to Off with empty sequences', () => {
+		const solo = newActor();
+		solo.send({ type: Events.Start });
+		expect(solo.getSnapshot().value).toBe(States.WaitingForUser);
+		solo.send({ type: Events.Abort });
+		let snap = solo.getSnapshot();
+		expect(snap.value).toBe(States.Off);
+		expect(snap.context.sequence).toEqual([]);
+		expect(snap.context.currentSequence).toEqual([]);
+
+		const duel = newActor();
+		duel.send({ type: Events.SetMode, mode: SimonModes.Duel });
+		duel.send({ type: Events.Start, myTurn: false });
+		duel.send({ type: Events.Click, opt: 'green' }); // opponent seeds ["green"]
+		expect(duel.getSnapshot().value).toBe(States.WaitingForUser);
+		duel.send({ type: Events.Abort });
+		snap = duel.getSnapshot();
+		expect(snap.value).toBe(States.Off);
+		expect(snap.context.sequence).toEqual([]);
+		expect(snap.context.currentSequence).toEqual([]);
+	});
+
+	it('aborts from WaitingForExtension to Off with empty sequences', () => {
+		const actor = newActor();
+		actor.send({ type: Events.SetMode, mode: SimonModes.Duel });
+		actor.send({ type: Events.Start, myTurn: false });
+		actor.send({ type: Events.Click, opt: 'green' }); // opponent seeds ["green"]
+		actor.send({ type: Events.Click, opt: 'green' }); // my correct repeat
+		expect(actor.getSnapshot().value).toBe(States.WaitingForExtension);
+		expect(actor.getSnapshot().context.sequence).toEqual(['green']);
+
+		actor.send({ type: Events.Abort });
+
+		const snap = actor.getSnapshot();
+		expect(snap.value).toBe(States.Off);
+		expect(snap.context.sequence).toEqual([]);
+		expect(snap.context.currentSequence).toEqual([]);
+	});
+
+	it('aborts from WaitingForOpponent to Off with empty sequences', () => {
+		const actor = newActor();
+		actor.send({ type: Events.SetMode, mode: SimonModes.Duel });
+		actor.send({ type: Events.Start, myTurn: true });
+		actor.send({ type: Events.Click, opt: 'red' }); // my extension
+		expect(actor.getSnapshot().value).toBe(States.WaitingForOpponent);
+
+		actor.send({ type: Events.Abort });
+
+		const snap = actor.getSnapshot();
+		expect(snap.value).toBe(States.Off);
+		expect(snap.context.sequence).toEqual([]);
+		expect(snap.context.currentSequence).toEqual([]);
+	});
+
+	it('offers Abort to Off from Working, a transient state', () => {
+		const base = newActor().getSnapshot().context;
+		const working = simonMachine.resolveState({
+			value: States.Working,
+			context: { ...base, sequence: ['red'], currentSequence: ['blue'] },
+		});
+
+		// Working leaves immediately via `always`, so no actor rests in it;
+		// prove the root Abort handler is the transition offered there.
+		const transitions = simonMachine.getTransitionData(working, { type: Events.Abort });
+		expect(transitions).toHaveLength(1);
+		expect(transitions[0].target?.[0].id).toContain(States.Off);
+	});
+
+	it('starts again after Abort, keeping the current mode', () => {
+		const actor = newActor();
+		actor.send({ type: Events.SetMode, mode: SimonModes.Duel });
+		actor.send({ type: Events.Start, myTurn: true });
+		actor.send({ type: Events.Click, opt: 'red' });
+		actor.send({ type: Events.Abort });
+		expect(actor.getSnapshot().value).toBe(States.Off);
+
+		actor.send({ type: Events.Start, myTurn: true });
+
+		const snap = actor.getSnapshot();
+		expect(snap.value).toBe(States.WaitingForExtension);
+		expect(snap.context.sequence).toEqual([]);
+		expect(snap.context.currentSequence).toEqual([]);
+	});
+
+	it('a bogus opt in WaitingForOpponent does not Win on garbage', () => {
+		const actor = newActor();
+		actor.send({ type: Events.SetMode, mode: SimonModes.Duel });
+		actor.send({ type: Events.Start, myTurn: true });
+		actor.send({ type: Events.Click, opt: 'red' }); // my extension
+
+		actor.send({ type: Events.Click, opt: 'bogus' });
+
+		const snap = actor.getSnapshot();
+		expect(snap.value).toBe(States.WaitingForOpponent);
+		expect(snap.context.sequence).toEqual(['red']);
+		expect(snap.context.currentSequence).toEqual([]);
+	});
+});

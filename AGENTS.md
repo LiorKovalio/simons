@@ -10,7 +10,7 @@
 | Tests | `npm run test` |
 | Browser tests | `npm run test:browser` (one-time: `npx playwright install chromium`) |
 
-Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/api/daily/server.test.ts` (daily endpoint; SvelteKit reserves `+`-prefixed filenames, hence the name). No `vitest.config.ts`; vitest reuses `vite.config.ts`. Browser tests are Playwright specs in `e2e/*.e2e.ts` — the `.e2e.ts` suffix keeps vitest (and the pre-commit hook) from picking them up; keep new specs in that naming.
+Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/lib/clientEvents.test.ts` (duel client-event boundary) + `src/routes/api/daily/server.test.ts` (daily endpoint) + `src/routes/api/pusher/auth/server.test.ts` (Pusher auth endpoint; SvelteKit reserves `+`-prefixed filenames, hence the `server.test.ts` names). No `vitest.config.ts`; vitest reuses `vite.config.ts`. Browser tests are Playwright specs in `e2e/*.e2e.ts` — the `.e2e.ts` suffix keeps vitest (and the pre-commit hook) from picking them up; keep new specs in that naming.
 
 ## Architecture
 - **SvelteKit** + **Vite** + **TypeScript** (strict)
@@ -23,7 +23,7 @@ Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/ap
 ## Key Files
 - `src/routes/+page.svelte` — main game UI, Pusher connection, state subscriptions
 - `src/lib/simonLogic.ts` — xstate machine (Solo + Duel modes, predefined sequences)
-- `src/routes/api/pusher/auth/+server.ts` — Pusher private channel auth
+- `src/routes/api/pusher/auth/+server.ts` — Pusher channel auth (allowlisted `private-user-*`/`presence-*`; presence returns `channel_data`)
 - `src/routes/api/pusher/channels/+server.ts` — list active channels
 - `src/routes/api/daily/+server.ts` — daily challenge sequences
 
@@ -37,7 +37,7 @@ Tests: vitest — `src/lib/simonLogic.test.ts` (xstate machine) + `src/routes/ap
 ## Gotchas
 - `serve` script (`cd server && node server.js`) references missing `server/server.js` — likely stale
 - Server folder only contains `.env` + `node_modules`; no standalone server runs
-- Pusher auth uses `channelAuthorization.endpoint: "/api/pusher/auth"` with `username` param
+- Pusher auth uses `channelAuthorization.endpoint: "/api/pusher/auth"` with `username` param (presence callers also send a per-connection `user_id`); the endpoint validates socket/channel/username and binds `private-user-*` suffixes to the claimed username
 - Duel mode uses client-to-client events via private channels (`client-ioclicked`, `client-ioendgame`)
 - AudioContext initialized on first user interaction (browser autoplay policy)
 - **Node version**: determined by the Vercel deployment (Project Settings pin `22.x`), not by package.json — deliberately no `engines` field: a range there overrides the project setting and silently drifts to the newest Node major, and with `engine-strict=true` in `.npmrc` a pinned major hard-fails local installs (see closed PR #18)
