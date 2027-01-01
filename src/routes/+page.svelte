@@ -14,6 +14,11 @@
         SimonModes,
     } from "../lib/simonLogic";
     import { sleep } from "../lib/sleep";
+    import {
+        validateClientClick,
+        validateClientEvent,
+        validatePairedPlayers,
+    } from "../lib/clientEvents";
 
     /** @type {import('./$types').LayoutData} */
     let { data } = $props();
@@ -189,7 +194,14 @@
         event_name: string,
         data: { players: string[] }
     ): boolean {
-        if (is_game_off) {
+        // read the live snapshot: pairing arrives from async callbacks,
+        // where the reactive state may be stale
+        const currentState = simonService.getSnapshot().value;
+        if (
+            currentState === States.Off ||
+            currentState === States.Fail ||
+            currentState === States.Win
+        ) {
             forceHideStartButton = false;
             console.log(`got event "${event_name}" with data:`, data);
             if ("players" in data && data.players.length > 1) {
@@ -242,19 +254,40 @@
 
             pc.trigger("client-paired", { players: players });
 
-            pc.bind("client-ioclicked", (data: any) => {
-                if (simonState === States.WaitingForOpponent) {
-                    console.log(`opponent (${p}) clicked : "${data.opt}"`);
+            pc.bind("client-ioclicked", (data: any, metadata: any) => {
+                const snap = simonService.getSnapshot();
+                const opt = validateClientClick(
+                    data,
+                    snap.context.opts,
+                    metadata,
+                    pc.name.startsWith("presence-") ? p : undefined
+                );
+                if (opt === null) {
+                    console.error(`ignoring malformed click from opponent (${p})`);
+                    return;
+                }
+                if (snap.value === States.WaitingForOpponent) {
+                    console.log(`opponent (${p}) clicked : "${opt}"`);
                     simonSend({
                         type: Events.Click,
-                        opt: data.opt,
+                        opt: opt,
                     });
                 } else {
                     console.error(`not expecting opponent (${p}) play`);
                 }
             });
 
-            pc.bind("client-ioendgame", (data: any) => {
+            pc.bind("client-ioendgame", (data: any, metadata: any) => {
+                if (
+                    !validateClientEvent(
+                        data,
+                        metadata,
+                        pc.name.startsWith("presence-") ? p : undefined
+                    )
+                ) {
+                    console.error(`ignoring malformed endgame from opponent (${p})`);
+                    return;
+                }
                 console.log(`opponent (${p}) endgame:`, data);
                 unsubscribe();
                 unsubscribe_me();
@@ -367,8 +400,15 @@
 
                             pusher_private_user_channel!.bind(
                                 "client-paired",
-                                (data: { players: string[] }) => {
-                                    maybePair(username, "client_paired", data);
+                                (data: any) => {
+                                    const players = validatePairedPlayers(data);
+                                    if (players === null) {
+                                        console.error("ignoring malformed paired event");
+                                        return;
+                                    }
+                                    maybePair(username, "client_paired", {
+                                        players: players,
+                                    });
                                 }
                             );
                         }

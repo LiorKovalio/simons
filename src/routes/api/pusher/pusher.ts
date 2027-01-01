@@ -9,12 +9,12 @@ export const pusher = new Pusher({
   cluster: APP_CLUSTER
 });
 
-export async function channels(): Promise<string[]> {
+export async function channels(): Promise<Record<string, unknown>> {
   const res = await pusher.get({ path: "/channels" });
   if (res.status === 200) {
     const body = await res.json();
     return body.channels;
   }
   console.error({ type: "channels", msg: res, });
-  return [];
+  return {};
 }

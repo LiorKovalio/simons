@@ -1,4 +1,4 @@
-import { createMachine, assign, setup } from 'xstate';
+import { createMachine, assign, setup, and } from 'xstate';
 
 function getRandomOpt(range: number) {
     return Math.floor(Math.random() * range);
@@ -25,6 +25,7 @@ export const enum Events {
     SetMode = "SetMode",
     SetSequence = "SetSequence",
     SetStep = "SetStep",
+    Abort = "Abort",
 }
 
 export const enum SimonModes {
@@ -67,7 +68,8 @@ const simonMachine = setup({
             | { type: Events.Click; opt: string }
             | { type: Events.SetMode; mode: SimonModes }
             | { type: Events.SetSequence; sequence: string[] }
-            | { type: Events.SetStep; step: number },
+            | { type: Events.SetStep; step: number }
+            | { type: Events.Abort },
     },
     guards: {
         isMyTurn: ({ event }) => event.type === Events.Start && (event.myTurn === undefined || event.myTurn === true),
@@ -84,6 +86,8 @@ const simonMachine = setup({
             event.type === Events.Click && isClickCorrect(context.sequence, context.currentSequence, event.opt),
         waitingForUserDone: ({ context }) =>
             context.sequence.length === context.currentSequence.length,
+        optKnown: ({ context, event }) =>
+            event.type === Events.Click && context.opts.includes(event.opt),
     },
     actions: {
         setMode: assign(({ event }) => (event.type === Events.SetMode ? { mode: event.mode } : {})),
@@ -175,9 +179,9 @@ const simonMachine = setup({
         [States.WaitingForOpponent]: {
             on: {
                 [Events.Click]: [
-                    { target: States.WaitingForUser, actions: 'addOpponentClickAndSwitch', guard: 'waitingForUserDone' },
+                    { target: States.WaitingForUser, actions: 'addOpponentClickAndSwitch', guard: and(['waitingForUserDone', 'optKnown']) },
                     { actions: 'addClickToCurrent', guard: 'clickCorrect' },
-                    { target: States.Win },
+                    { target: States.Win, guard: 'optKnown' },
                 ],
             },
         },
@@ -195,6 +199,9 @@ const simonMachine = setup({
     },
     on: {
         [Events.SetStep]: { actions: 'setStep' },
+        // Global so teardown can leave every active state, not just
+        // Off/Fail/Win, which already accept SetMode back to Off.
+        [Events.Abort]: { target: `.${States.Off}`, actions: 'resetSequences' },
     },
 });
 
