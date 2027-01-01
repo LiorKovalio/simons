@@ -1,4 +1,4 @@
-import { createMachine, assign, setup } from 'xstate';
+import { createMachine, assign, setup, and } from 'xstate';
 
 function getRandomOpt(range: number) {
     return Math.floor(Math.random() * range);
@@ -179,7 +179,7 @@ const simonMachine = setup({
         [States.WaitingForOpponent]: {
             on: {
                 [Events.Click]: [
-                    { target: States.WaitingForUser, actions: 'addOpponentClickAndSwitch', guard: 'waitingForUserDone' },
+                    { target: States.WaitingForUser, actions: 'addOpponentClickAndSwitch', guard: and(['waitingForUserDone', 'optKnown']) },
                     { actions: 'addClickToCurrent', guard: 'clickCorrect' },
                     { target: States.Win, guard: 'optKnown' },
                 ],

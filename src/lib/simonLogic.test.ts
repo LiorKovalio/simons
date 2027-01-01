@@ -305,4 +305,25 @@ describe('Abort', () => {
 		expect(snap.context.sequence).toEqual(['red']);
 		expect(snap.context.currentSequence).toEqual([]);
 	});
+
+	it('a bogus seed opt in WaitingForOpponent leaves the empty game unchanged', () => {
+		const actor = newActor();
+		actor.send({ type: Events.SetMode, mode: SimonModes.Duel });
+		actor.send({ type: Events.Start, myTurn: false });
+		expect(actor.getSnapshot().value).toBe(States.WaitingForOpponent);
+		expect(actor.getSnapshot().context.sequence).toEqual([]);
+
+		actor.send({ type: Events.Click, opt: 'bogus' });
+
+		let snap = actor.getSnapshot();
+		expect(snap.value).toBe(States.WaitingForOpponent);
+		expect(snap.context.sequence).toEqual([]);
+		expect(snap.context.currentSequence).toEqual([]);
+
+		// a known opt still seeds the game afterwards
+		actor.send({ type: Events.Click, opt: 'green' });
+		snap = actor.getSnapshot();
+		expect(snap.value).toBe(States.WaitingForUser);
+		expect(snap.context.sequence).toEqual(['green']);
+	});
 });
