@@ -3,6 +3,9 @@ import {
 	compareUserIds,
 	connectionDecision,
 	duelEndDecision,
+	hasUnexpectedMember,
+	inviteDisplayName,
+	opponentFromInvite,
 	parseInvite,
 	parseInviteReply,
 	parseRemoteClick,
@@ -10,6 +13,7 @@ import {
 	removeMember,
 	resolveDisplayName,
 	rosterFromSnapshot,
+	shouldEndOnResubscribe,
 	upsertMember,
 	winningInvite,
 	type Invite,
@@ -141,12 +145,65 @@ describe('duelEndDecision', () => {
 });
 
 describe('connectionDecision', () => {
-	it('treats connected->connecting as transient, unavailable as lost', () => {
+	it('treats connected->connecting as transient, unavailable as reconnecting', () => {
 		expect(connectionDecision('connecting', 'connected')).toBe('ok');
 		expect(connectionDecision('connected', 'connecting')).toBe('reconnecting');
 		expect(connectionDecision('connecting', 'connecting')).toBe('ignore');
-		expect(connectionDecision('connected', 'unavailable')).toBe('lost');
+		// unavailable is emitted during pusher-js auto-retry: grace, not terminal
+		expect(connectionDecision('connected', 'unavailable')).toBe('reconnecting');
+		expect(connectionDecision('connecting', 'unavailable')).toBe('reconnecting');
 		expect(connectionDecision('connected', 'failed')).toBe('lost');
 		expect(connectionDecision('connected', 'disconnected')).toBe('lost');
+	});
+});
+
+describe('shouldEndOnResubscribe', () => {
+	it('ends when a previously seen opponent is absent from the fresh snapshot', () => {
+		expect(
+			shouldEndOnResubscribe({ expectedOpponentId: 'bob-1', opponentSeen: true, members: [me] })
+		).toBe(true);
+		expect(
+			shouldEndOnResubscribe({
+				expectedOpponentId: 'bob-1',
+				opponentSeen: true,
+				members: [me, bob],
+			})
+		).toBe(false);
+	});
+
+	it('never ends a first joiner waiting alone, or without an expected opponent', () => {
+		expect(
+			shouldEndOnResubscribe({ expectedOpponentId: 'bob-1', opponentSeen: false, members: [me] })
+		).toBe(false);
+		expect(
+			shouldEndOnResubscribe({ expectedOpponentId: null, opponentSeen: true, members: [me] })
+		).toBe(false);
+	});
+});
+
+describe('opponentFromInvite', () => {
+	it('derives the other party from either side of the invite', () => {
+		expect(opponentFromInvite(invite(), 'me-1')).toBe('bob-1');
+		expect(
+			opponentFromInvite(invite({ fromUserId: 'me-1', toUserId: 'bob-1' }), 'me-1')
+		).toBe('bob-1');
+		expect(opponentFromInvite(invite(), 'unrelated')).toBeNull();
+	});
+});
+
+describe('hasUnexpectedMember', () => {
+	it('flags anyone who is neither me nor the expected opponent', () => {
+		expect(hasUnexpectedMember([me, bob], 'me-1', 'bob-1')).toBe(false);
+		expect(hasUnexpectedMember([me], 'me-1', 'bob-1')).toBe(false);
+		expect(hasUnexpectedMember([me, bob, bob2], 'me-1', 'bob-1')).toBe(true);
+		expect(hasUnexpectedMember([me, bob2], 'me-1', 'bob-1')).toBe(true);
+	});
+});
+
+describe('inviteDisplayName', () => {
+	it('prefers the authenticated roster name over the payload name', () => {
+		const spoofed = invite({ fromName: 'mallory' });
+		expect(inviteDisplayName(roster, spoofed)).toBe('bob');
+		expect(inviteDisplayName([me], spoofed)).toBe('mallory');
 	});
 });

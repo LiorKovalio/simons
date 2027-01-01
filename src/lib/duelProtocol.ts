@@ -148,11 +148,61 @@ export function connectionDecision(previous: string, current: string): Connectio
 	if (current === 'connected') {
 		return 'ok';
 	}
+	// unavailable is transient: pusher-js emits it while still retrying,
+	// so it gets the grace timer, not the terminal lost handling
+	if (current === 'unavailable') {
+		return 'reconnecting';
+	}
 	if (current === 'connecting' && previous === 'connected') {
 		return 'reconnecting';
 	}
-	if (current === 'unavailable' || current === 'failed' || current === 'disconnected') {
+	if (current === 'failed' || current === 'disconnected') {
 		return 'lost';
 	}
 	return 'ignore';
+}
+
+/** The other party to a duel, derived from the invite both sides agreed on. */
+export function opponentFromInvite(invite: Invite, myUserId: string): string | null {
+	if (invite.fromUserId === myUserId) {
+		return invite.toUserId;
+	}
+	if (invite.toUserId === myUserId) {
+		return invite.fromUserId;
+	}
+	return null;
+}
+
+/**
+ * After a reconnect the match channel replays no member_removed events,
+ * so an opponent who left during the outage is only visible as an
+ * absence in the fresh snapshot. A first joiner alone is not that case:
+ * nobody had been seen yet.
+ */
+export function shouldEndOnResubscribe(args: {
+	expectedOpponentId: string | null;
+	opponentSeen: boolean;
+	members: LobbyMember[];
+}): boolean {
+	if (!args.opponentSeen || args.expectedOpponentId == null) {
+		return false;
+	}
+	return !args.members.some((m) => m.userId === args.expectedOpponentId);
+}
+
+/** Anyone in the match channel who is neither me nor the expected opponent. */
+export function hasUnexpectedMember(
+	members: LobbyMember[],
+	myUserId: string,
+	expectedOpponentId: string | null
+): boolean {
+	return members.some((m) => m.userId !== myUserId && m.userId !== expectedOpponentId);
+}
+
+/**
+ * Display names come from the authenticated presence roster, never from
+ * the invite payload, which any lobby member can forge.
+ */
+export function inviteDisplayName(roster: LobbyMember[], invite: Invite): string {
+	return roster.find((m) => m.userId === invite.fromUserId)?.name ?? invite.fromName;
 }
