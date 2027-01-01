@@ -90,36 +90,41 @@ describe('POST /api/pusher/auth', () => {
 	});
 
 	it('returns 400 JSON without signing on bad input', async () => {
-		const bad: Array<Record<string, string>> = [
+		// each case names the guard that must reject it, so an overlapping
+		// guard cannot mask a deleted validation
+		const bad: Array<[Record<string, string>, string]> = [
 			// bad socket_id
-			{ socket_id: 'nope', channel_name: 'private-user-alice', username: 'alice' },
-			{ channel_name: 'private-user-alice', username: 'alice' },
+			[{ socket_id: 'nope', channel_name: 'private-user-alice', username: 'alice' }, 'invalid socket_id'],
+			[{ channel_name: 'private-user-alice', username: 'alice' }, 'invalid socket_id'],
 			// bad channel charset / length
-			{ ...SOCKET, channel_name: 'private-user-alice!', username: 'alice' },
-			{ ...SOCKET, channel_name: `presence-game-${'a'.repeat(200)}`, username: 'alice' },
-			{ ...SOCKET, channel_name: 'presence-game-', username: 'alice' },
+			[{ ...SOCKET, channel_name: 'private-user-alice!', username: 'alice' }, 'invalid channel_name'],
+			[{ ...SOCKET, channel_name: `presence-game-${'a'.repeat(200)}`, username: 'alice' }, 'invalid channel_name'],
+			[{ ...SOCKET, channel_name: 'presence-game-', username: 'alice' }, 'channel not allowed'],
 			// prefix not on the allowlist
-			{ ...SOCKET, channel_name: 'public-chat', username: 'alice' },
-			{ ...SOCKET, channel_name: 'private-other-alice', username: 'alice' },
-			{ ...SOCKET, channel_name: 'presence-other', username: 'alice' },
+			[{ ...SOCKET, channel_name: 'public-chat', username: 'alice' }, 'channel not allowed'],
+			[{ ...SOCKET, channel_name: 'private-other-alice', username: 'alice' }, 'channel not allowed'],
+			[{ ...SOCKET, channel_name: 'presence-other', username: 'alice' }, 'channel not allowed'],
 			// private-user suffix must equal the username
-			{ ...SOCKET, channel_name: 'private-user-bob', username: 'alice' },
+			[{ ...SOCKET, channel_name: 'private-user-bob', username: 'alice' }, 'channel not allowed'],
 			// bad username charset / missing
-			{ ...SOCKET, channel_name: 'presence-duel-lobby', username: 'alice bob' },
-			{ ...SOCKET, channel_name: 'presence-duel-lobby' },
+			[{ ...SOCKET, channel_name: 'presence-duel-lobby', username: 'alice bob' }, 'invalid username'],
+			[{ ...SOCKET, channel_name: 'presence-duel-lobby' }, 'invalid username'],
 			// bad presence user_id
-			{
-				...SOCKET,
-				channel_name: 'presence-duel-lobby',
-				username: 'alice',
-				user_id: 'bad id!',
-			},
+			[
+				{
+					...SOCKET,
+					channel_name: 'presence-duel-lobby',
+					username: 'alice',
+					user_id: 'bad id!',
+				},
+				'invalid user_id',
+			],
 		];
 
-		for (const params of bad) {
+		for (const [params, error] of bad) {
 			const response = await callAuth(params);
 			expect(response.status).toBe(400);
-			expect(typeof (await response.json()).error).toBe('string');
+			expect((await response.json()).error).toBe(error);
 		}
 		expect(mocks.authorizeChannel).not.toHaveBeenCalled();
 		expect(mocks.channels).not.toHaveBeenCalled();
@@ -138,6 +143,6 @@ describe('POST /api/pusher/auth', () => {
 		});
 
 		expect(response.status).toBe(500);
-		expect(typeof (await response.json()).error).toBe('string');
+		expect((await response.json()).error).toBe('authorization failed');
 	});
 });
