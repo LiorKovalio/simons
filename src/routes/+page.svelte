@@ -160,7 +160,7 @@
     let roster = $state<LobbyMember[]>([]);
     let opponentUserId = $state<string | null>(null);
     let opponentName = $state<string | null>(null);
-    let myUserId: string | null = null;
+    let myUserId = $state<string | null>(null);
     let myName = $state("");
     let duelConnection = $state<"disconnected" | "connecting" | "ready" | "error">(
         "disconnected"
@@ -998,9 +998,7 @@
                 disconnectDuelTransport();
             }
             const username =
-                input_username.trim() === ""
-                    ? Date.now().toString()
-                    : input_username.trim();
+                input_username.trim() === "" ? "player" : input_username.trim();
             input_username = username;
             myName = username;
             myUserId = newConnectionId();
@@ -1524,6 +1522,7 @@
     id="sidebar1"
     placement="top"
     width="w-full"
+    class="max-h-dvh"
 >
     <div class="flex items-center">
         <CloseButton
@@ -1531,13 +1530,270 @@
             class="mb-4 dark:text-white p-3 focus:ring-device-color1 focus-visible:ring-4 focus-visible:ring-device-color1 focus-visible:ring-offset-2 focus-visible:outline-none"
         />
     </div>
+    {#if simonContext.mode === SimonModes.Duel}
+        <section
+            id="duel-lobby"
+            aria-labelledby="duel-lobby-heading"
+            class="w-full max-w-xs mx-auto mb-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4 shadow-sm text-left"
+        >
+            <h2
+                id="duel-lobby-heading"
+                class="text-base font-semibold text-gray-900 dark:text-white"
+            >
+                Duel lobby
+            </h2>
+            <div class="mt-3">
+                <label
+                    for="duel-display-name"
+                    class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                    >Your name</label
+                >
+                <input
+                    id="duel-display-name"
+                    type="text"
+                    bind:value={input_username}
+                    placeholder="username:"
+                    maxlength="64"
+                    disabled={!is_game_off ||
+                        duelConnection === "connecting" ||
+                        duelConnection === "ready"}
+                    class="mt-1 w-full min-h-11 px-3 py-2.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 focus:border-device-color1 focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-device-color1 focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                />
+                <SettingsButton
+                    btnClass="mt-2 w-full min-h-11"
+                    on:click={() => {
+                        connect();
+                    }}
+                    disabled={!is_game_off ||
+                        duelConnection === "connecting" ||
+                        duelConnection === "ready"}
+                >
+                    {duelConnection === "ready"
+                        ? "Connected"
+                        : duelConnection === "connecting"
+                          ? "Connecting…"
+                          : duelConnection === "error"
+                            ? "Reconnect"
+                            : "Connect"}
+                </SettingsButton>
+                <p
+                    aria-live="polite"
+                    class="mt-2 flex items-center text-sm {reconnecting ||
+                    duelConnection === 'connecting'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : duelConnection === 'ready'
+                          ? 'text-green-700 dark:text-green-400'
+                          : duelConnection === 'error'
+                            ? 'text-red-700 dark:text-red-400'
+                            : 'text-gray-600 dark:text-gray-400'}"
+                >
+                    <span
+                        aria-hidden="true"
+                        class="w-2.5 h-2.5 rounded-full inline-block shrink-0 mr-2 {reconnecting ||
+                        duelConnection === 'connecting'
+                            ? 'bg-amber-500'
+                            : duelConnection === 'ready'
+                              ? 'bg-green-500'
+                              : duelConnection === 'error'
+                                ? 'bg-red-500'
+                                : 'bg-gray-400'}"
+                    ></span>
+                    <span class="min-w-0 [overflow-wrap:anywhere]"
+                        >{reconnecting
+                            ? "Reconnecting…"
+                            : duelConnection === "connecting"
+                              ? "Connecting…"
+                              : duelConnection === "ready"
+                                ? `Connected as ${myName}`
+                                : duelConnection === "error"
+                                  ? "Connection error. Press Reconnect."
+                                  : "Not connected"}</span
+                    >
+                </p>
+            </div>
+            <div class="mt-4">
+                <h3
+                    id="duel-roster-heading"
+                    class="text-sm font-semibold text-gray-900 dark:text-white"
+                >
+                    Online players
+                </h3>
+                <ul aria-labelledby="duel-roster-heading" class="mt-2 space-y-2">
+                    {#each roster as member (member.userId)}
+                        {@const isSelf = member.userId === myUserId}
+                        {@const duplicate =
+                            roster.filter((m) => m.name === member.name).length > 1}
+                        <li>
+                            {#if isSelf}
+                                <div
+                                    class="w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-11 text-sm rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/60 text-gray-900 dark:text-gray-200"
+                                >
+                                    <span class="truncate">
+                                        {member.name}{#if duplicate}<span
+                                                class="text-gray-500 dark:text-gray-400"
+                                                >·{member.userId.slice(-4)}</span
+                                            >{/if}
+                                    </span>
+                                    <span
+                                        class="shrink-0 text-gray-500 dark:text-gray-400"
+                                        >(You)</span
+                                    >
+                                </div>
+                            {:else}
+                                <button
+                                    type="button"
+                                    aria-label={duplicate
+                                        ? `Invite ${member.name} ${member.userId.slice(-4)}`
+                                        : `Invite ${member.name}`}
+                                    disabled={!is_game_off ||
+                                        pendingOutgoing != null ||
+                                        duelConnection !== "ready"}
+                                    on:click={() => sendInvite(member)}
+                                    class="w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-11 text-sm rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-device-color1 focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    <span class="truncate text-left">
+                                        {member.name}{#if duplicate}<span
+                                                class="text-gray-500 dark:text-gray-400"
+                                                >·{member.userId.slice(-4)}</span
+                                            >{/if}
+                                    </span>
+                                    <span
+                                        aria-hidden="true"
+                                        class="shrink-0 text-gray-500 dark:text-gray-400"
+                                        >Invite</span
+                                    >
+                                </button>
+                            {/if}
+                        </li>
+                    {/each}
+                </ul>
+                {#if duelConnection === "ready" &&
+                    roster.every((m) => m.userId === myUserId)}
+                    <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                        No opponents online
+                    </p>
+                {/if}
+            </div>
+            {#if duelConnection === "ready"}
+                <div class="mt-4">
+                    <label
+                        for="duel-invite-target"
+                        class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                        >Invite opponent</label
+                    >
+                    <input
+                        id="duel-invite-target"
+                        type="text"
+                        bind:value={inviteTargetName}
+                        placeholder="opponent name:"
+                        disabled={!is_game_off || pendingOutgoing != null}
+                        class="mt-1 w-full min-h-11 px-3 py-2.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 focus:border-device-color1 focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-device-color1 focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                    <SettingsButton
+                        btnClass="mt-2 w-full min-h-11"
+                        on:click={() => {
+                            inviteByName();
+                        }}
+                        disabled={!is_game_off || pendingOutgoing != null}
+                    >
+                        Invite
+                    </SettingsButton>
+                    {#if inviteError != null}
+                        <p
+                            data-testid="duel-invite-error"
+                            role="alert"
+                            aria-live="assertive"
+                            class="mt-2 text-sm text-red-700 dark:text-red-400"
+                        >
+                            {inviteError}
+                        </p>
+                    {/if}
+                    {#if inviteAmbiguous.length > 0}
+                        <p
+                            aria-live="polite"
+                            class="mt-3 text-sm text-gray-700 dark:text-gray-300"
+                        >
+                            Multiple players with that name — choose one:
+                        </p>
+                        <div class="mt-2 space-y-2">
+                            {#each inviteAmbiguous as member (member.userId)}
+                                <button
+                                    type="button"
+                                    disabled={!is_game_off ||
+                                        pendingOutgoing != null ||
+                                        duelConnection !== "ready"}
+                                    on:click={() => sendInvite(member)}
+                                    class="w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-11 text-sm rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-device-color1 focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    <span class="truncate"
+                                        >{member.name}·{member.userId.slice(-4)}</span
+                                    >
+                                </button>
+                            {/each}
+                        </div>
+                    {/if}
+                </div>
+            {/if}
+            {#if pendingOutgoing != null}
+                <div
+                    class="mt-4 rounded-lg border border-amber-300 dark:border-gray-600 bg-amber-50 dark:bg-gray-900/30 p-3"
+                >
+                    <p
+                        aria-live="polite"
+                        class="text-sm text-amber-800 dark:text-amber-300"
+                    >
+                        Waiting for {roster.find(
+                            (m) => m.userId === pendingOutgoing?.toUserId
+                        )?.name ?? "opponent"} to accept…
+                    </p>
+                    <SettingsButton
+                        btnClass="mt-2 w-full min-h-11"
+                        on:click={() => {
+                            cancelOutgoing();
+                        }}
+                    >
+                        Cancel invite
+                    </SettingsButton>
+                </div>
+            {/if}
+            {#if pendingIncoming != null}
+                <div
+                    class="mt-4 rounded-lg border border-amber-300 dark:border-gray-600 bg-amber-50 dark:bg-gray-900/30 p-3"
+                >
+                    <p
+                        aria-live="polite"
+                        class="text-sm text-amber-800 dark:text-amber-300"
+                    >
+                        {inviteDisplayName(roster, pendingIncoming)} invited you to a
+                        duel
+                    </p>
+                    <SettingsButton
+                        btnClass="mt-2 w-full min-h-11"
+                        on:click={() => {
+                            acceptIncoming();
+                        }}
+                    >
+                        Accept invite
+                    </SettingsButton>
+                    <SettingsButton
+                        btnClass="mt-2 w-full min-h-11"
+                        on:click={() => {
+                            declineIncoming();
+                        }}
+                    >
+                        Decline invite
+                    </SettingsButton>
+                </div>
+            {/if}
+        </section>
+    {/if}
     <div class="flex flex-col items-center space-y-1">
         <div class="flex flex-row flex-wrap justify-center gap-1" id="gameModeSelector">
             <SettingsButton
                 btnClass={isDaily === null &&
                 simonContext.mode === SimonModes.Solo
-                    ? "selectedGameMode"
-                    : "baseGameMode"}
+                    ? "selectedGameMode min-h-11"
+                    : "baseGameMode min-h-11"}
                 on:click={() => setGameMode(SimonModes.Solo)}
                 disabled={!(simonState === States.Off || simonState === States.Fail || simonState === States.Win)}
             >
@@ -1545,8 +1801,8 @@
             </SettingsButton>
             <SettingsButton
                 btnClass={isDaily === "daily5"
-                    ? "selectedGameMode"
-                    : "baseGameMode"}
+                    ? "selectedGameMode min-h-11"
+                    : "baseGameMode min-h-11"}
                 on:click={() => setGameMode("daily5")}
                 disabled={!(simonState === States.Off || simonState === States.Fail || simonState === States.Win)}
             >
@@ -1554,8 +1810,8 @@
             </SettingsButton>
             <SettingsButton
                 btnClass={isDaily === "daily10"
-                    ? "selectedGameMode"
-                    : "baseGameMode"}
+                    ? "selectedGameMode min-h-11"
+                    : "baseGameMode min-h-11"}
                 on:click={() => setGameMode("daily10")}
                 disabled={!(simonState === States.Off || simonState === States.Fail || simonState === States.Win)}
             >
@@ -1564,8 +1820,8 @@
             <SettingsButton
                 btnClass={isDaily === null &&
                 simonContext.mode === SimonModes.Duel
-                    ? "selectedGameMode"
-                    : "baseGameMode"}
+                    ? "selectedGameMode min-h-11"
+                    : "baseGameMode min-h-11"}
                 on:click={() => setGameMode(SimonModes.Duel)}
                 disabled={!(simonState === States.Off || simonState === States.Fail || simonState === States.Win)}
             >
@@ -1599,6 +1855,7 @@
         </div>
 
         <SettingsButton
+            btnClass="min-h-11"
             on:click={() => {
                 hidden1 = true;
                 repeat();
@@ -1613,113 +1870,6 @@
         >
             Repeat
         </SettingsButton>
-        {#if simonContext.mode === SimonModes.Duel}
-            <br />
-            <div>
-                <input
-                    type="text"
-                    bind:value={input_username}
-                    placeholder="username:"
-                    disabled={!is_game_off ||
-                        duelConnection === "connecting" ||
-                        duelConnection === "ready"}
-                />
-                <SettingsButton
-                    on:click={() => {
-                        connect();
-                    }}
-                    disabled={!is_game_off ||
-                        duelConnection === "connecting" ||
-                        duelConnection === "ready"}
-                >
-                    {duelConnection === "ready"
-                        ? `Connected as ${myName}`
-                        : duelConnection === "connecting"
-                          ? "Connecting…"
-                          : duelConnection === "error"
-                            ? "Reconnect"
-                            : "Connect"}
-                </SettingsButton>
-            </div>
-            {#if reconnecting}
-                <p>Reconnecting…</p>
-            {/if}
-            {#if duelConnection === "ready"}
-                <div>
-                    <p>Online:</p>
-                    {#each roster.filter((m) => m.userId !== myUserId) as member (member.userId)}
-                        <p>{member.name}</p>
-                    {:else}
-                        <p>No opponents online</p>
-                    {/each}
-                    <input
-                        type="text"
-                        bind:value={inviteTargetName}
-                        placeholder="opponent name:"
-                        disabled={!is_game_off || pendingOutgoing != null}
-                    />
-                    <SettingsButton
-                        on:click={() => {
-                            inviteByName();
-                        }}
-                        disabled={!is_game_off || pendingOutgoing != null}
-                    >
-                        Invite
-                    </SettingsButton>
-                    {#if inviteError != null}
-                        <p data-testid="duel-invite-error">{inviteError}</p>
-                    {/if}
-                    {#if inviteAmbiguous.length > 0}
-                        <p>Multiple players with that name — choose one:</p>
-                        {#each inviteAmbiguous as member (member.userId)}
-                            <SettingsButton
-                                on:click={() => {
-                                    sendInvite(member);
-                                }}
-                            >
-                                {member.name}·{member.userId.slice(-4)}
-                            </SettingsButton>
-                        {/each}
-                    {/if}
-                </div>
-            {/if}
-            {#if pendingOutgoing != null}
-                <p>Waiting for {roster.find((m) => m.userId === pendingOutgoing?.toUserId)?.name ?? "opponent"} to accept…</p>
-                <SettingsButton
-                    on:click={() => {
-                        cancelOutgoing();
-                    }}
-                >
-                    Cancel invite
-                </SettingsButton>
-            {/if}
-            {#if pendingIncoming != null}
-                <p>{inviteDisplayName(roster, pendingIncoming)} invited you to a duel</p>
-                <SettingsButton
-                    on:click={() => {
-                        acceptIncoming();
-                    }}
-                >
-                    Accept invite
-                </SettingsButton>
-                <SettingsButton
-                    on:click={() => {
-                        declineIncoming();
-                    }}
-                >
-                    Decline invite
-                </SettingsButton>
-            {/if}
-            <br />
-            <pre>
-    input_username: {input_username}
-    connection: {duelConnection}
-    roster: {roster.map((m) => m.name).join(", ")}
-    opponent: {opponentName}
-
-    simonState: {simonState}
-    mode: {simonContext.mode}</pre>
-        {/if}
     </div>
 </Drawer>
 
@@ -1735,7 +1885,13 @@
 
 <div class="layout">
 <header class="flex flex-col items-center my-6">
-    <SettingsButton on:click={() => (hidden1 = false)}>
+    <span class="relative inline-flex">
+        <SettingsButton
+            ariaLabel={pendingIncoming != null
+                ? "Settings, duel invite pending"
+                : "Settings"}
+            on:click={() => (hidden1 = false)}
+        >
         <svg
             xmlns="http://www.w3.org/2000/svg"
             height="28"
@@ -1749,7 +1905,14 @@
                 d="M25.52 17.2534C25.5733 16.8534 25.6 16.44 25.6 16C25.6 15.5734 25.5733 15.1467 25.5067 14.7467L28.2133 12.64C28.4533 12.4534 28.52 12.0934 28.3733 11.8267L25.8133 7.40004C25.6533 7.10671 25.32 7.01338 25.0267 7.10671L21.84 8.38671C21.1733 7.88004 20.4667 7.45338 19.68 7.13338L19.2 3.74671C19.1467 3.42671 18.88 3.20004 18.56 3.20004H13.44C13.12 3.20004 12.8666 3.42671 12.8133 3.74671L12.3333 7.13338C11.5467 7.45338 10.8267 7.89338 10.1733 8.38671L6.98665 7.10671C6.69332 7.00004 6.35998 7.10671 6.19998 7.40004L3.65332 11.8267C3.49332 12.1067 3.54665 12.4534 3.81332 12.64L6.51998 14.7467C6.45332 15.1467 6.39998 15.5867 6.39998 16C6.39998 16.4134 6.42665 16.8534 6.49332 17.2534L3.78665 19.36C3.54665 19.5467 3.47998 19.9067 3.62665 20.1734L6.18665 24.6C6.34665 24.8934 6.67998 24.9867 6.97332 24.8934L10.16 23.6134C10.8267 24.12 11.5333 24.5467 12.32 24.8667L12.8 28.2534C12.8667 28.5734 13.12 28.8 13.44 28.8H18.56C18.88 28.8 19.1467 28.5734 19.1867 28.2534L19.6667 24.8667C20.4533 24.5467 21.1733 24.12 21.8267 23.6134L25.0133 24.8934C25.3067 25 25.64 24.8934 25.8 24.6L28.36 20.1734C28.52 19.88 28.4533 19.5467 28.2 19.36L25.52 17.2534ZM16 20.8C13.36 20.8 11.2 18.64 11.2 16C11.2 13.36 13.36 11.2 16 11.2C18.64 11.2 20.8 13.36 20.8 16C20.8 18.64 18.64 20.8 16 20.8Z"
             />
         </svg>
-    </SettingsButton>
+        </SettingsButton>
+        {#if pendingIncoming != null && hidden1}
+            <span
+                aria-hidden="true"
+                class="pointer-events-none absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-device-color1 ring-2 ring-white dark:ring-gray-900"
+            ></span>
+        {/if}
+    </span>
     {#if !import.meta.env.PROD}
         <pre
             data-testid="machine-state"
@@ -1764,6 +1927,7 @@ current: {simonContext.currentSequence}</pre>
 </header>
 
 <section
+    class="board-section"
     style:--borders-color={border_color}
     class:my-6={!import.meta.env.PROD}
 >
@@ -1888,7 +2052,7 @@ current: {simonContext.currentSequence}</pre>
         }
     }
 
-    section {
+    .board-section {
         /* the middle row is the size container the board scales
          * against; with container-type: size this row's height comes
          * from the grid track, never from the board inside it */
