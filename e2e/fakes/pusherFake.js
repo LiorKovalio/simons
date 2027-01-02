@@ -125,7 +125,6 @@ export default class Pusher {
 		// every presence dispatch this instance performed, for ordering asserts
 		this.__memberEvents = [];
 		this.__disconnected = false;
-		this.__holdBus = false;
 		this.__held = [];
 		this.connection = {
 			state: 'initialized',

@@ -288,7 +288,12 @@ async function counterInviteRace(page: Page, smallerFirst: boolean) {
 	const acceptOnA = A.getByRole('button', { name: 'Accept invite' });
 	const acceptOnB = B.getByRole('button', { name: 'Accept invite' });
 	if (smallerFirst) {
-		// A's invite (0x0a…) is smaller: B adopts it, A keeps waiting
+		// A's invite (0x0a…) is smaller: B adopts it, A keeps waiting.
+		// B's counter-invite was reconciled away, so its alert must name
+		// the winning incoming invite, not claim "Invite sent" (4s window)
+		await expect(B.locator('[role="alert"] strong')).toHaveText('Duel invite', {
+			timeout: 15_000,
+		});
 		await expect(acceptOnB).toBeVisible({ timeout: 15_000 });
 		await expect(acceptOnA).toBeHidden({ timeout: 15_000 });
 		await expect(A.locator('#sidebar1')).toContainText('Waiting for');
@@ -530,7 +535,8 @@ test('duel unavailable then connected: reconnecting UI, reconcile unlocks; expir
 	const { A, B, errorsA, errorsB } = await pairedGame(page);
 	const { starter, other } = await resolveStarter(A, B);
 	const game = await latestGameChannel(starter);
-	const otherId = (await fakeIdentity(other)).id;
+	const starterIdentity = await fakeIdentity(starter);
+	const otherIdentity = await fakeIdentity(other);
 
 	// drop while starter is thinking in WaitingForExtension
 	await fakeCall(starter, '__setConnection', 'connected', 'unavailable');
@@ -545,8 +551,8 @@ test('duel unavailable then connected: reconnecting UI, reconcile unlocks; expir
 	// subscription_succeeded fires: its grace-clear + reconcile path is
 	// what unlocks (no member_added is involved in this ordering)
 	await fakeCall(starter, '__snapshot', game, [
-		{ id: (await fakeIdentity(starter)).id, info: { name: 'alice' } },
-		{ id: otherId, info: { name: 'bob' } },
+		{ id: starterIdentity.id, info: { name: starterIdentity.name } },
+		{ id: otherIdentity.id, info: { name: otherIdentity.name } },
 	]);
 	await fakeCall(starter, '__succeed', game);
 	await expectPadEnabled(starter, 'red');
