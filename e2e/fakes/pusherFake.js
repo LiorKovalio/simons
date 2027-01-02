@@ -116,9 +116,17 @@ export default class Pusher {
 		this.userName = params.username ?? 'anon';
 		this.userId = params.user_id ?? this.userName;
 		this.channels = new Map();
+		// retained after unsubscribe so tests can inject stale events
+		// into a dead channel (scenario: idempotent teardown guard)
+		this.__history = new Map();
+		this.__latestGame = '';
 		this.__triggers = [];
 		this.__unsubscribed = [];
+		// every presence dispatch this instance performed, for ordering asserts
+		this.__memberEvents = [];
 		this.__disconnected = false;
+		this.__holdBus = false;
+		this.__held = [];
 		this.connection = {
 			state: 'initialized',
 			handlers: new Map(),
@@ -136,13 +144,40 @@ export default class Pusher {
 				return;
 			}
 			const channel = this.channels.get(msg.channel);
-			if (!channel) {
+			// real pusher-js delivers nothing to unsubscribed channels
+			if (!channel || !channel.subscribed) {
 				return;
 			}
 			// presence channels deliver the sender's user_id as metadata
 			const metadata = msg.channel.startsWith('presence-') ? { user_id: msg.senderId } : {};
 			channel.dispatch(msg.event, msg.data, metadata);
 		});
+		// test helpers as own properties so generic dispatch can call them
+		this.__holdBus = (on = true) => {
+			this.__holdBusFlag = on;
+		};
+		this.__releaseBus = () => {
+			this.__holdBusFlag = false;
+			const held = this.__held.splice(0, this.__held.length);
+			for (const message of held) {
+				this.bus?.postMessage(message);
+			}
+		};
+		this.__snapshot = (name, members) => {
+			this.__channel(name).members?.onSubscription(members);
+		};
+		this.__memberAddedCount = (name, id) =>
+			this.__memberEvents.filter(
+				(e) => e.channel === name && e.event === 'pusher:member_added' && e.id === id
+			).length;
+		this.__dispatchStale = (name, event, data, metadata) => {
+			const channel = this.__history.get(name);
+			if (!channel) {
+				throw new Error(`no historical fake channel: ${name}`);
+			}
+			channel.dispatch(event, data, metadata);
+		};
+		this.__holdBusFlag = false;
 		window.__pusherFake = this;
 	}
 
@@ -151,6 +186,10 @@ export default class Pusher {
 		if (!channel) {
 			channel = new FakeChannel(this, name);
 			this.channels.set(name, channel);
+			this.__history.set(name, channel);
+			if (name.startsWith('presence-game-')) {
+				this.__latestGame = name;
+			}
 		}
 		channel.subscriptionPending = true;
 		return channel;
@@ -162,14 +201,27 @@ export default class Pusher {
 		if (channel) {
 			channel.subscribed = false;
 			channel.subscriptionPending = false;
+			// unsubscribed channels are gone, exactly like pusher-js;
+			// the object survives in __history for stale-event injection
+			this.channels.delete(name);
 		}
 	}
 
 	disconnect() {
 		this.__disconnected = true;
+		const previous = this.connection.state;
+		this.connection.state = 'disconnected';
 		for (const channel of this.channels.values()) {
 			channel.subscribed = false;
 			channel.subscriptionPending = false;
+			channel.members?.reset();
+			if (channel.members) {
+				channel.members.setMyID(this.userId);
+			}
+		}
+		this.bus?.close();
+		for (const cb of this.connection.handlers.get('state_change') ?? []) {
+			cb({ previous, current: 'disconnected' });
 		}
 	}
 
@@ -184,13 +236,18 @@ export default class Pusher {
 		if (!delivered) {
 			return false;
 		}
-		this.bus?.postMessage({
+		const message = {
 			channel: channel.name,
 			event,
 			data,
 			senderId: this.userId,
 			senderName: this.userName,
-		});
+		};
+		if (this.__holdBusFlag) {
+			this.__held.push(message);
+			return true;
+		}
+		this.bus?.postMessage(message);
 		return true;
 	}
 
@@ -208,12 +265,14 @@ export default class Pusher {
 		const channel = this.__channel(name);
 		channel.subscribed = true;
 		channel.subscriptionPending = false;
+		this.__memberEvents.push({ channel: name, event: 'pusher:subscription_succeeded' });
 		channel.dispatch('pusher:subscription_succeeded', channel.members);
 	}
 
 	__join(name, member) {
 		const channel = this.__channel(name);
 		channel.members?.addMember(member);
+		this.__memberEvents.push({ channel: name, event: 'pusher:member_added', id: member.id });
 		channel.dispatch('pusher:member_added', { id: member.id, info: member.info });
 	}
 

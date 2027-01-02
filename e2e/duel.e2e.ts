@@ -16,7 +16,10 @@ test.afterEach(async () => {
 	extraPage = null;
 });
 
-async function duelPages(page: Page): Promise<{
+async function duelPages(
+	page: Page,
+	options: { inviteIdsA?: string[]; inviteIdsB?: string[] } = {}
+): Promise<{
 	A: Page;
 	B: Page;
 	errorsA: string[];
@@ -27,10 +30,10 @@ async function duelPages(page: Page): Promise<{
 	const bus = `duel-fake-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
 	const errorsA: string[] = [];
 	const errorsB: string[] = [];
-	for (const [p, errors] of [
-		[page, errorsA],
-		[B, errorsB],
-	] as Array<[Page, string[]]>) {
+	for (const [p, errors, ids] of [
+		[page, errorsA, options.inviteIdsA],
+		[B, errorsB, options.inviteIdsB],
+	] as Array<[Page, string[], string[] | undefined]>) {
 		p.on('pageerror', (err) => errors.push(String(err)));
 		await p.route(/\/\.vite\/deps\/pusher-js\.js/, (route) =>
 			route.fulfill({ path: 'e2e/fakes/pusherFake.js', contentType: 'application/javascript' })
@@ -38,6 +41,22 @@ async function duelPages(page: Page): Promise<{
 		await p.addInitScript((name) => {
 			(window as unknown as { __PUSHER_FAKE_BUS__: string }).__PUSHER_FAKE_BUS__ = name;
 		}, bus);
+		if (ids) {
+			await p.addInitScript((list) => {
+				const original = crypto.randomUUID.bind(crypto);
+				let calls = 0;
+				crypto.randomUUID = () => {
+					calls++;
+					// draw 1 is the per-connection identity (kept real);
+					// inviteId/gameId draws follow and are overridden
+					if (calls === 1) {
+						return original();
+					}
+					const id = list[calls - 2];
+					return (id ?? original()) as `${string}-${string}-${string}-${string}-${string}`;
+				};
+			}, ids.slice());
+		}
 	}
 	return { A: page, B, errorsA, errorsB };
 }
@@ -66,14 +85,19 @@ async function fakeCall(page: Page, method: string, ...args: unknown[]): Promise
 }
 
 async function latestGameChannel(page: Page): Promise<string> {
-	// the fake retains unsubscribed channels, so the current game is the
-	// most recently created match channel (insertion order)
+	// the fake deletes unsubscribed channels but tracks the latest game
 	return page.evaluate(() => {
-		const f = (window as unknown as { __pusherFake: { channels: Map<string, unknown> } })
-			.__pusherFake;
-		const games = [...f.channels.keys()].filter((k) => k.startsWith('presence-game-'));
-		return games[games.length - 1] ?? '';
+		const f = (window as unknown as { __pusherFake: { __latestGame: string } }).__pusherFake;
+		return f.__latestGame;
 	});
+}
+
+async function unsubscribeCount(page: Page, game: string): Promise<number> {
+	return page.evaluate((name) => {
+		const f = (window as unknown as { __pusherFake: { __unsubscribed: string[] } })
+			.__pusherFake;
+		return f.__unsubscribed.filter((n) => n === name).length;
+	}, game);
 }
 
 async function clickTriggers(page: Page): Promise<Array<{ event: string; data: { opt?: string }; delivered: boolean }>> {
@@ -138,17 +162,26 @@ async function clickPad(page: Page, color: PadColor) {
 	await pad(page, color).click({ timeout: 15_000 });
 }
 
-async function joinMatchMembership(A: Page, B: Page) {
+async function joinMatchMembership(A: Page, B: Page, later: Page) {
 	const idA = await fakeIdentity(A);
 	const idB = await fakeIdentity(B);
-	const gameA = await latestGameChannel(A);
-	const gameB = await latestGameChannel(B);
-	expect(gameA).toBeTruthy();
-	expect(gameB).toBe(gameA);
-	await fakeCall(A, '__join', gameA, { id: idB.id, info: { name: idB.name } });
-	await fakeCall(A, '__succeed', gameA);
-	await fakeCall(B, '__join', gameB, { id: idA.id, info: { name: idA.name } });
-	await fakeCall(B, '__succeed', gameB);
+	const game = await latestGameChannel(A);
+	expect(game).toBeTruthy();
+	expect(await latestGameChannel(B)).toBe(game);
+	const earlier = later === A ? B : A;
+	const earlierId = earlier === A ? idA : idB;
+	const laterId = later === A ? idA : idB;
+	// earlier subscriber: succeeds alone, then sees later joins via member_added
+	await fakeCall(earlier, '__succeed', game);
+	await fakeCall(earlier, '__join', game, { id: laterId.id, info: { name: laterId.name } });
+	// later subscriber (real pusher-js order): snapshot with the earlier
+	// member already present, then subscription_succeeded — the snapshot
+	// path is what must start this side's duel
+	await fakeCall(later, '__snapshot', game, [
+		{ id: laterId.id, info: { name: laterId.name } },
+		{ id: earlierId.id, info: { name: earlierId.name } },
+	]);
+	await fakeCall(later, '__succeed', game);
 }
 
 /** Connect both, cross-join the lobby roster, invite alice→bob, accept, join match. */
@@ -159,7 +192,8 @@ async function pairedGame(page: Page) {
 	await connectDuel(B, 'bob');
 	await settleRoster(A, B);
 	await pairByInvite(A, B, 'bob');
-	await joinMatchMembership(A, B);
+	// A invited and joins first on accept receipt; B is the later subscriber
+	await joinMatchMembership(A, B, B);
 	await closeDrawer(A);
 	await closeDrawer(B);
 	return pages;
@@ -176,6 +210,18 @@ async function pairByInvite(inviter: Page, invitee: Page, targetName: string) {
 	await invitee.getByRole('button', { name: 'Accept invite' }).click();
 	await expect.poll(() => latestGameChannel(inviter), { timeout: 15_000 }).toBeTruthy();
 	await expect.poll(() => latestGameChannel(invitee), { timeout: 15_000 }).toBeTruthy();
+}
+
+async function memberAddedCount(page: Page, game: string, memberId: string): Promise<number> {
+	return page.evaluate(
+		([name, id]) => {
+			const f = (window as unknown as {
+				__pusherFake: { __memberAddedCount: (n: string, i: string) => number };
+			}).__pusherFake;
+			return f.__memberAddedCount(name, id);
+		},
+		[game, memberId] as const
+	);
 }
 
 async function resolveStarter(A: Page, B: Page): Promise<{ starter: Page; other: Page }> {
@@ -201,6 +247,10 @@ test('duel happy path: invite pairs one game, host acts and joiner is locked', a
 	const gameB = await latestGameChannel(B);
 	expect(gameA).toBeTruthy();
 	expect(gameB).toBe(gameA);
+	// B is the later subscriber: it learned A from the subscription
+	// snapshot, never from a member_added event (the production order)
+	const idA = await fakeIdentity(A);
+	expect(await memberAddedCount(B, gameB, idA.id)).toBe(0);
 
 	// host (starter) may act, joiner is locked out of the pads
 	await expectPadEnabled(starter, 'red');
@@ -214,42 +264,89 @@ test('duel happy path: invite pairs one game, host acts and joiner is locked', a
 	expect(errorsB).toEqual([]);
 });
 
-test('duel simultaneous challenge race: one game, same host, no deadlock', async ({ page }) => {
-	const { A, B, errorsA, errorsB } = await duelPages(page);
+// Deterministic invite ids [inviteId, gameId] per sender; the
+// connection identity draw (first) stays a real UUID. smallerFirst:
+// A's invite (0x0a…) beats B's (0x0b…); the second spec mirrors it.
+const U = (hex: string) => `00000000-0000-4000-8000-${hex.padStart(12, '0')}` as const;
+
+async function counterInviteRace(page: Page, smallerFirst: boolean) {
+	const { A, B, errorsA, errorsB } = await duelPages(page, {
+		inviteIdsA: smallerFirst ? [U('a2'), U('a3')] : [U('b2'), U('b3')],
+		inviteIdsB: smallerFirst ? [U('b2'), U('b3')] : [U('a2'), U('a3')],
+	});
 	await connectDuel(A, 'alice');
 	await connectDuel(B, 'bob');
 	await settleRoster(A, B);
 
-	// both invite each other before either accepts
+	// both send invites; each lands as pendingIncoming on the other side
+	// before the counter-invite is sent (the sendInvite arm)
 	await A.getByPlaceholder('opponent name:').fill('bob');
 	await A.getByRole('button', { name: 'Invite', exact: true }).click();
 	await B.getByPlaceholder('opponent name:').fill('alice');
 	await B.getByRole('button', { name: 'Invite', exact: true }).click();
 
-	// exactly one side adopts the other's invite (smaller inviteId wins);
-	// the other keeps its outgoing invite and shows the waiting state
-	const deadline = Date.now() + 15_000;
-	let loser: Page | null = null;
-	let winner: Page | null = null;
-	while (Date.now() < deadline && loser == null) {
-		const aAccept = await A.getByRole('button', { name: 'Accept invite' }).isVisible().catch(() => false);
-		const bAccept = await B.getByRole('button', { name: 'Accept invite' }).isVisible().catch(() => false);
-		if (aAccept && !bAccept) { loser = A; winner = B; }
-		else if (bAccept && !aAccept) { loser = B; winner = A; }
-		else await A.waitForTimeout(200);
+	const acceptOnA = A.getByRole('button', { name: 'Accept invite' });
+	const acceptOnB = B.getByRole('button', { name: 'Accept invite' });
+	if (smallerFirst) {
+		// A's invite (0x0a…) is smaller: B adopts it, A keeps waiting
+		await expect(acceptOnB).toBeVisible({ timeout: 15_000 });
+		await expect(acceptOnA).toBeHidden({ timeout: 15_000 });
+		await expect(A.locator('#sidebar1')).toContainText('Waiting for');
+		await acceptOnB.click();
+	} else {
+		await expect(acceptOnA).toBeVisible({ timeout: 15_000 });
+		await expect(acceptOnB).toBeHidden({ timeout: 15_000 });
+		await expect(B.locator('#sidebar1')).toContainText('Waiting for');
+		await acceptOnA.click();
 	}
-	expect(loser, 'one side adopts the winning invite').not.toBeNull();
-	await expect(winner!.locator('#sidebar1')).toContainText('Waiting for');
-
-	await loser!.getByRole('button', { name: 'Accept invite' }).click();
 	await expect.poll(() => latestGameChannel(A), { timeout: 15_000 }).toBeTruthy();
 	await expect.poll(() => latestGameChannel(B), { timeout: 15_000 }).toBeTruthy();
 	expect(await latestGameChannel(A)).toBe(await latestGameChannel(B));
 
-	await joinMatchMembership(A, B);
-	// same host both sides: exactly one WaitingForExtension, no deadlock
-	// (the starter is decided by presence user_id order, independent of
-	// which invite won the tie-break)
+	const loser = smallerFirst ? B : A;
+	await joinMatchMembership(A, B, loser);
+	await resolveStarter(A, B);
+	expect(errorsA).toEqual([]);
+	expect(errorsB).toEqual([]);
+}
+
+test('duel counter-invite race (first invite wins): one game, same host, no deadlock', async ({ page }) => {
+	await counterInviteRace(page, true);
+});
+
+test('duel counter-invite race (second invite wins): one game, same host, no deadlock', async ({ page }) => {
+	await counterInviteRace(page, false);
+});
+
+test('duel crossing-invite race: both hold outgoing, smaller invite converges', async ({ page }) => {
+	// A wins the tie-break (0x0a… < 0x0b…); both invites are parked on
+	// the bus so each side receives while holding its own outgoing invite
+	const { A, B, errorsA, errorsB } = await duelPages(page, {
+		inviteIdsA: [U('a2'), U('a3')],
+		inviteIdsB: [U('b2'), U('b3')],
+	});
+	await connectDuel(A, 'alice');
+	await connectDuel(B, 'bob');
+	await settleRoster(A, B);
+	await fakeCall(A, '__holdBus', true);
+	await fakeCall(B, '__holdBus', true);
+	await A.getByPlaceholder('opponent name:').fill('bob');
+	await A.getByRole('button', { name: 'Invite', exact: true }).click();
+	await B.getByPlaceholder('opponent name:').fill('alice');
+	await B.getByRole('button', { name: 'Invite', exact: true }).click();
+	await fakeCall(A, '__releaseBus');
+	await fakeCall(B, '__releaseBus');
+
+	// B (holder of the larger outgoing invite) adopts A's; A keeps waiting
+	const acceptOnB = B.getByRole('button', { name: 'Accept invite' });
+	await expect(acceptOnB).toBeVisible({ timeout: 15_000 });
+	await expect(A.getByRole('button', { name: 'Accept invite' })).toBeHidden({
+		timeout: 15_000,
+	});
+	await acceptOnB.click();
+	await expect.poll(() => latestGameChannel(A), { timeout: 15_000 }).toBeTruthy();
+	await expect.poll(() => latestGameChannel(B), { timeout: 15_000 }).toBeTruthy();
+	await joinMatchMembership(A, B, B);
 	await resolveStarter(A, B);
 	expect(errorsA).toEqual([]);
 	expect(errorsB).toEqual([]);
@@ -272,14 +369,23 @@ test('duel click relay regression: pad click triggers client-ioclicked once and 
 	await expectState(other, 'WaitingForExtension');
 	await clickPad(other, 'green');
 	await expectState(starter, 'WaitingForUser');
-	expect(await clickTriggers(other)).toHaveLength(2);
+	const otherSent = await clickTriggers(other);
+	expect(otherSent).toHaveLength(2);
+	expect(otherSent.map((t) => [t.data.opt, t.delivered])).toEqual([
+		['red', true],
+		['green', true],
+	]);
 
 	// starter repeats the full sequence and lands on its extension turn
 	await clickPad(starter, 'red');
 	await clickPad(starter, 'green');
 	await expectState(starter, 'WaitingForExtension');
 	sent = await clickTriggers(starter);
-	expect(sent.map((t) => t.data.opt)).toEqual(['red', 'red', 'green']);
+	expect(sent.map((t) => [t.data.opt, t.delivered])).toEqual([
+		['red', true],
+		['red', true],
+		['green', true],
+	]);
 	expect(errorsA).toEqual([]);
 	expect(errorsB).toEqual([]);
 });
@@ -321,7 +427,8 @@ test('duel wrong click each direction: clicker fails, observer cleans up, start 
 	// rematch (same starter by UUID order), direction 2: starter fails its repeat
 	const starterName = starter === A ? 'alice' : 'bob';
 	await pairByInvite(other, starter, starterName);
-	await joinMatchMembership(A, B);
+	// starter invited, so it joined first; other is the later subscriber
+	await joinMatchMembership(A, B, other);
 	await closeDrawer(A);
 	await closeDrawer(B);
 	await clickPad(starter, 'red');
@@ -383,16 +490,12 @@ test('duel member_removed mid-game: persistent alert, Off, Start visible, unsubs
 	await expect(alert).toBeVisible();
 	await expect(alert.locator('strong')).toHaveText('Opponent left');
 	await expect(starter.locator('button.start')).toBeVisible();
-	const unsubscribed = await starter.evaluate(() => {
-		const f = (window as unknown as { __pusherFake: { __unsubscribed: string[] } }).__pusherFake;
-		return f.__unsubscribed;
-	});
-	expect(unsubscribed).toContain(game);
+	expect(await unsubscribeCount(starter, game)).toBe(1);
 	expect(errorsA).toEqual([]);
 	expect(errorsB).toEqual([]);
 });
 
-test('duel member_removed after decisive click: Fail alert survives, teardown once', async ({ page }) => {
+test('duel stale member_removed after decisive click: Fail alert survives, teardown once', async ({ page }) => {
 	const { A, B, errorsA, errorsB } = await pairedGame(page);
 	const { starter, other } = await resolveStarter(A, B);
 	await clickPad(starter, 'red');
@@ -402,10 +505,14 @@ test('duel member_removed after decisive click: Fail alert survives, teardown on
 	const alert = other.locator('[role="alert"]');
 	await expect(alert.locator('strong')).toHaveText('Fail');
 
-	// a late in-flight member_removed for the opponent must not overwrite Fail
+	// teardown already unsubscribed the match channel exactly once
 	const game = await latestGameChannel(other);
+	expect(await unsubscribeCount(other, game)).toBe(1);
+
+	// a stale member_removed into the dead channel (real transport can
+	// no longer deliver it) must not re-teardown or overwrite Fail
 	const starterId = (await fakeIdentity(starter)).id;
-	await fakeCall(other, '__dispatch', game, 'pusher:member_removed', {
+	await fakeCall(other, '__dispatchStale', game, 'pusher:member_removed', {
 		id: starterId,
 		info: { name: 'alice' },
 	}, undefined);
@@ -414,6 +521,7 @@ test('duel member_removed after decisive click: Fail alert survives, teardown on
 		timeout: 10_000,
 	});
 	await expect(alert.locator('strong')).toHaveText('Fail');
+	expect(await unsubscribeCount(other, game)).toBe(1);
 	expect(errorsA).toEqual([]);
 	expect(errorsB).toEqual([]);
 });
@@ -433,8 +541,13 @@ test('duel unavailable then connected: reconnecting UI, reconcile unlocks; expir
 	await fakeCall(starter, '__setConnection', 'unavailable', 'connected');
 	await expect(pad(starter, 'red')).toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 });
 
-	// opponent re-present in snapshot + resubscription completes: reconcile unlocks
-	await fakeCall(starter, '__join', game, { id: otherId, info: { name: 'bob' } });
+	// resubscription snapshot already contains the opponent, then
+	// subscription_succeeded fires: its grace-clear + reconcile path is
+	// what unlocks (no member_added is involved in this ordering)
+	await fakeCall(starter, '__snapshot', game, [
+		{ id: (await fakeIdentity(starter)).id, info: { name: 'alice' } },
+		{ id: otherId, info: { name: 'bob' } },
+	]);
 	await fakeCall(starter, '__succeed', game);
 	await expectPadEnabled(starter, 'red');
 	await expectState(starter, 'WaitingForExtension');
@@ -475,17 +588,23 @@ test('duel third member events are ignored and the intruder ejects the match', a
 	const { starter, other } = await resolveStarter(A, B);
 	const game = await latestGameChannel(starter);
 
-	// a third party's click never reaches the machine (wrong sender)
-	await fakeCall(starter, '__dispatch', game, 'client-ioclicked', { opt: 'red' }, { user_id: 'mallory' });
+	// a third party's click never reaches either machine (wrong sender)
+	for (const p of [starter, other]) {
+		await fakeCall(p, '__dispatch', game, 'client-ioclicked', { opt: 'red' }, { user_id: 'mallory' });
+	}
 	await expectState(starter, 'WaitingForExtension');
+	await expectState(other, 'WaitingForOpponent');
 
-	// and actually joining the match channel ejects everyone out of it
-	await fakeCall(starter, '__join', game, { id: 'mallory', info: { name: 'mallory' } });
+	// and actually joining the match channel ejects both sides out of it
+	for (const p of [starter, other]) {
+		await fakeCall(p, '__join', game, { id: 'mallory', info: { name: 'mallory' } });
+	}
 	await expectState(starter, 'Off');
+	await expectState(other, 'Off');
 	await expect(starter.locator('[role="alert"] strong')).toHaveText('Duel ended', { timeout: 15_000 });
+	await expect(other.locator('[role="alert"] strong')).toHaveText('Duel ended', { timeout: 15_000 });
 	expect(errorsA).toEqual([]);
 	expect(errorsB).toEqual([]);
-	void other;
 });
 
 test('duel auth failure surfaces an error and re-enables Connect', async ({ page }) => {
