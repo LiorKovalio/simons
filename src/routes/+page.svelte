@@ -574,21 +574,30 @@
             pendingOutgoing = invite;
             // counter-inviting while holding their invite: keep only
             // the tie-break winner, mirroring the other side's handler
+            let incomingWon = false;
             if (pendingIncoming != null) {
                 if (winningInvite(invite, pendingIncoming) === pendingIncoming) {
                     pendingOutgoing = null;
+                    incomingWon = true;
                 } else {
                     pendingIncoming = null;
                 }
             }
             inviteError = null;
             inviteAmbiguous = [];
-            alert_data = {
-                title: "Invite sent",
-                msg: member.name,
-                type: "info",
-                timeout: 4000,
-            };
+            alert_data = incomingWon
+                ? {
+                      title: "Duel invite",
+                      msg: `${inviteDisplayName(roster, pendingIncoming!)} invited you — open settings to accept`,
+                      type: "info",
+                      timeout: 4000,
+                  }
+                : {
+                      title: "Invite sent",
+                      msg: member.name,
+                      type: "info",
+                      timeout: 4000,
+                  };
         } catch (err) {
             console.error("sendInvite failed", err);
             forceHideStartButton = false;
